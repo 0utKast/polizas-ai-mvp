@@ -23,7 +23,10 @@ from app.models.schemas import (
     ChatResetIn,
     ChatResponseOut,
     LLMConfigUpdateIn,
+    RAGSearchIn,
 )
+from app.rag.indexer import obtener_estado_rag, reindexar_todas_confirmadas
+from app.rag.search import buscar_casos_similares
 from app.services.bitacoras import (
     actualizar_borrador_bitacora,
     confirmar_bitacora,
@@ -55,6 +58,15 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app_instance: FastAPI):
         seed_db(app_instance.state.db_path, force=False)
+        with db_session(app_instance.state.db_path) as conn:
+            rc_init: RuntimeLLMConfig = app_instance.state.runtime_config
+            rag_st = obtener_estado_rag(conn, embedding_model=rc_init.embedding_model)
+            if rag_st["fts_indexed"] < rag_st["total_confirmadas"]:
+                reindexar_todas_confirmadas(
+                    conn,
+                    native_url=rc_init.ollama_native_url,
+                    embedding_model=rc_init.embedding_model,
+                )
         yield
 
     application = FastAPI(
@@ -139,9 +151,17 @@ def create_app(
             raise HTTPException(status_code=409, detail=str(exc)) from exc
 
     @application.post("/api/bitacoras/{bitacora_id}/confirmar")
-    def post_confirmar_bitacora(bitacora_id: int, conn=Depends(get_db)) -> dict:
+    def post_confirmar_bitacora(
+        bitacora_id: int, request: Request, conn=Depends(get_db)
+    ) -> dict:
+        rc: RuntimeLLMConfig = request.app.state.runtime_config
         try:
-            return confirmar_bitacora(conn, bitacora_id)
+            return confirmar_bitacora(
+                conn,
+                bitacora_id,
+                rag_native_url=rc.ollama_native_url,
+                rag_embedding_model=rc.embedding_model,
+            )
         except ValueError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except RuntimeError as exc:
@@ -156,11 +176,48 @@ def create_app(
         except RuntimeError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
 
+    @application.get("/api/rag/status")
+    def get_rag_status(request: Request, conn=Depends(get_db)) -> dict:
+        rc: RuntimeLLMConfig = request.app.state.runtime_config
+        return obtener_estado_rag(conn, embedding_model=rc.embedding_model)
+
+    @application.post("/api/rag/search")
+    def post_rag_search(
+        payload: RAGSearchIn, request: Request, conn=Depends(get_db)
+    ) -> dict:
+        rc: RuntimeLLMConfig = request.app.state.runtime_config
+        return buscar_casos_similares(
+            conn,
+            payload.query,
+            sistema_nombre=payload.sistema_nombre,
+            cliente_id=payload.cliente_id,
+            limit=payload.limit,
+            mode=payload.mode,
+            native_url=rc.ollama_native_url,
+            embedding_model=rc.embedding_model,
+        )
+
+    @application.post("/api/rag/reindex")
+    def post_rag_reindex(request: Request, conn=Depends(get_db)) -> dict:
+        rc: RuntimeLLMConfig = request.app.state.runtime_config
+        return reindexar_todas_confirmadas(
+            conn,
+            native_url=rc.ollama_native_url,
+            embedding_model=rc.embedding_model,
+        )
+
     @application.post("/api/demo/reset")
     def post_demo_reset(request: Request) -> dict:
         seed_db(request.app.state.db_path, force=True)
+        rc: RuntimeLLMConfig = request.app.state.runtime_config
+        with db_session(request.app.state.db_path) as conn:
+            rag_info = reindexar_todas_confirmadas(
+                conn,
+                native_url=rc.ollama_native_url,
+                embedding_model=rc.embedding_model,
+            )
         request.app.state.orchestrator.reset_session(None)
-        return {"ok": True}
+        return {"ok": True, "rag": rag_info}
 
     @application.get("/api/llm/config")
     def get_llm_config(request: Request) -> dict:

@@ -74,11 +74,34 @@ Esta sección resume los fallos reales observados al probar con código y con **
 
 ---
 
-## 5. Siguientes fases planificadas
+## 5. Fase 2 implementada: RAG Híbrido (SQLite FTS5 + Embeddings + RRF)
 
-- **Fase 2 (RAG Híbrido sobre bitácoras confirmadas):**
-  - Añadir tabla virtual **SQLite FTS5** (búsqueda léxica exacta para códigos de error SAT/CONTPAQi) + embeddings locales con Ollama (`nomic-embed-text`, ya disponible en el Mac) fusionados con *Reciprocal Rank Fusion (RRF)* y filtrados por `sistema_id`.
-  - Hook automático al confirmar cada bitácora para indexarla al instante.
-  - Nueva herramienta `buscar_casos_similares` para convertir el mismo asistente en copiloto de soporte técnico.
+En la Fase 2 convertimos el asistente en **Copiloto de Soporte Técnico y Asignación** sin añadir infraestructura pesada (sin Pinecone, Chroma ni servidores vectoriales externos):
+
+### Arquitectura elegida (y por qué)
+1. **Rama léxica exacta (`SQLite FTS5` con `unicode61 remove_diacritics 2`):**
+   - Indispensable en soporte técnico real: los códigos de error (`CRP20214`, `NOM157`, `10061`, `SUSPECT`, `CFDI 4.0`) no se deben buscar solo por "significado semántico". FTS5 + BM25 encuentra el código exacto en <1 ms.
+2. **Rama semántica (`nomic-embed-text:latest` en Ollama, 768 dimensiones):**
+   - Permite que una consulta en lenguaje coloquial (*"a un cliente se le fue la luz y su base de datos quedó dañada"*) recupere la bitácora `#9` (*"Recuperación de base de datos dañada por corte eléctrico — estado SUSPECT"*), incluso sin compartir las palabras técnicas clave.
+   - Los vectores se almacenan en SQLite (`bitacoras_embeddings` como `BLOB` float32 con `struct`) y se comparan por similitud coseno en Python puro (`math.sqrt`), con latencia total de búsqueda híbrida de **~27 ms** incluyendo la llamada de embedding de consulta a Ollama.
+3. **Fusión RRF (*Reciprocal Rank Fusion*, `k = 60`):**
+   - Combina ambos rankings de forma robusta sin necesidad de calibrar escalas incompatibles (BM25 negativo vs. coseno `[0, 1]`).
+4. **Reglas de integridad y degradación elegante:**
+   - **Aislamiento de borradores:** solo las bitácoras en estado `CONFIRMADA` entran en `bitacoras_fts` y `bitacoras_embeddings`. Al confirmar una nueva bitácora en la UI, un hook la indexa automáticamente.
+   - **Fallback sin Ollama:** si el endpoint de embeddings no está disponible, el buscador degrada automáticamente a `lexical_fallback` con FTS5 sin bloquear la aplicación ni la confirmación de pólizas.
+   - **Sanitización FTS5:** `sanitize_fts_query` limpia signos de interrogación, dos puntos, barras y stopwords en español para evitar errores de sintaxis en `MATCH`.
+
+### Resultados reales verificados en vivo (`nomic-embed-text:latest` + `qwen3.5:9b`)
+- **Reindexación de las 12 bitácoras semilla:** `12/12` en FTS5 y `12/12` embeddings (`dim=768`).
+- **Prueba semántica** (*"a un cliente se le fue la luz y su base de datos quedó dañada"*): Top-1 = bitácora `#9` (`sim=0.672`, `rrf=0.03279`, `matched_by=hybrid`).
+- **Prueba léxica** (*"CRP20214"*): Top-1 = bitácora `#11` (`fts_rank=1`, complemento de pagos REP 2.0).
+- **Prueba completa del agente (`qwen3.5:9b`, `30.8 s` totales / `27 ms` la tool):** ante *"A un cliente se le fue la luz y su base comercial no abre, ¿hemos resuelto algo parecido antes y a qué asesor se lo asignamos?"*, invocó `buscar_casos_similares`, citó la bitácora `#9` (`CONTPAQi Comercial Premium`, `2026-12-09`, `Logística y Fletes del Pacífico`), explicó la solución técnica (`modo EMERGENCY` + `DBCC CHECKDB`) y recomendó asignar el caso a **Luis Herrera**.
+
+---
+
+## 6. Siguientes fases planificadas
+
 - **Fase 3 (Entrada de voz):**
   - Añadir transcripción local con `faster-whisper` (`/api/audio/transcribe`) para dictado directo desde navegador o notas de voz `.ogg`/`.m4a` enviadas por los asesores.
+- **Fase 4 (Exposición omnicanal / portal de clientes):**
+  - Reutilizar el mismo núcleo de backend y herramientas detrás de un *helpdesk* omnicanal (WhatsApp/Instagram/Web) con autenticación estricta por `cliente_id` y bloqueo determinista ante `EN_CURSO_REMOTO`.

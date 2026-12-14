@@ -269,6 +269,96 @@ html, body {
   border-color: var(--primary);
 }
 
+.prompt-chip-rag {
+  border-color: rgba(129, 140, 248, 0.45);
+  color: #c7d2fe;
+}
+
+.right-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.4rem;
+  margin-bottom: 0.75rem;
+}
+
+.tab-btn {
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  padding: 0.45rem 0.6rem;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: #0f172a;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.tab-btn.is-active {
+  background: var(--surface-2);
+  color: var(--text);
+  border-color: var(--primary);
+}
+
+.btn-sm {
+  min-height: 28px;
+  padding: 0.25rem 0.6rem;
+  font-size: 0.76rem;
+}
+
+.rag-search-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.rag-results-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  margin-top: 0.4rem;
+}
+
+.rag-card {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.65rem;
+  font-size: 0.8rem;
+}
+
+.rag-card-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.4rem;
+  margin-bottom: 0.3rem;
+}
+
+.rag-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  margin-bottom: 0.35rem;
+}
+
+.rag-badge {
+  font-size: 0.68rem;
+  padding: 0.12rem 0.42rem;
+  border-radius: 5px;
+  background: #0f172a;
+  border: 1px solid var(--border);
+  color: var(--primary);
+}
+
+.rag-section {
+  margin-top: 0.25rem;
+  color: var(--text-muted);
+}
+
+.rag-section strong {
+  color: var(--text);
+}
+
 .chat-feed {
   flex: 1;
   overflow-y: auto;

@@ -143,3 +143,12 @@ class LLMConfigUpdateIn(BaseModel):
     custom_base_url: str | None = None
     api_key: str | None = None
     persist_to_env: bool = True
+
+
+class RAGSearchIn(BaseModel):
+    query: str = Field(min_length=1, max_length=500)
+    sistema_nombre: str | None = None
+    cliente_id: int | None = None
+    mode: Literal["hybrid", "lexical", "semantic"] = "hybrid"
+    limit: int = Field(default=5, ge=1, le=20)
+

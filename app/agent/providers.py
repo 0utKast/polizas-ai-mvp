@@ -138,6 +138,7 @@ class RuntimeLLMConfig:
     model: str
     ollama_base_url: str
     ollama_native_url: str
+    embedding_model: str = "nomic-embed-text:latest"
     custom_base_url: str = ""
     api_keys: dict[str, str] = field(default_factory=dict)
 
@@ -153,6 +154,7 @@ class RuntimeLLMConfig:
             model=settings.llm_model,
             ollama_base_url=settings.ollama_base_url,
             ollama_native_url=settings.ollama_native_url,
+            embedding_model=settings.embedding_model,
             custom_base_url=settings.custom_base_url,
             api_keys={
                 "gemini": settings.gemini_api_key,
@@ -247,6 +249,7 @@ class RuntimeLLMConfig:
             "model": self.model,
             "ollama_base_url": self.ollama_base_url,
             "ollama_native_url": self.ollama_native_url,
+            "embedding_model": self.embedding_model,
             "custom_base_url": self.custom_base_url,
             "ollama_installed_models": ollama_installed,
             "providers": providers_view,

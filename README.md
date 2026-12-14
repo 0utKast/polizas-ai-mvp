@@ -1,10 +1,11 @@
-# Bitácoras & Pólizas IA — Fase 1 (MVP)
+# Bitácoras & Pólizas IA — Fase 1 + Fase 2 (RAG Híbrido)
 
-Prototipo funcional de un **Asistente Interno de Bitácoras y Control de Pólizas de Servicio** diseñado bajo una arquitectura híbrida y modular:
+Prototipo funcional de un **Asistente Interno de Bitácoras, Control de Pólizas y Copiloto Técnico** diseñado bajo una arquitectura híbrida y modular:
 
 - **Backend determinista (`Python + FastAPI + SQLite`)**: calcula saldos contables, horas comprometidas en servicios pendientes, saldos proyectados, vencimientos y semáforos de alerta sin delegar matemáticas al LLM.
+- **RAG Híbrido integrado (`SQLite FTS5 + Ollama nomic-embed-text + Fusión RRF`)**: combina búsqueda léxica exacta (códigos de error como `CRP20214`, `NOM157`, `SUSPECT`) con búsqueda semántica por embeddings (768 dims) e indexación automática al confirmar cada bitácora.
 - **Capa agéntica multi-modelo (`OpenAI-compatible`)**: funciona en local con **Ollama** (`qwen3.5:9b`, `gemma4`, `qwen4` en equipos con 48–64 GB RAM/VRAM, etc.) o en la nube (**Gemini**, **OpenAI**, **OpenRouter**, o endpoint personalizado), configurable en `.env` y desde la interfaz web.
-- **Confirmación humana (*Human-in-the-Loop*)**: el agente redacta la bitácora técnica estructurada en estado `BORRADOR` y muestra el impacto exacto en la póliza; ningún descuento de horas se ejecuta hasta que el asesor pulsa **Confirmar y Descontar**.
+- **Confirmación humana (*Human-in-the-Loop*)**: el agente redacta la bitácora técnica estructurada en estado `BORRADOR` y muestra el impacto exacto en la póliza; ningún descuento de horas ni indexación RAG ocurre hasta que el asesor pulsa **Confirmar y Descontar**.
 
 ## Requisitos
 

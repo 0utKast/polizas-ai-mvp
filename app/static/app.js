@@ -57,6 +57,19 @@
     llmTestResult: document.getElementById("llm-test-result"),
     btnTestLlm: document.getElementById("btn-test-llm"),
     toast: document.getElementById("toast"),
+    tabBtnConfirm: document.getElementById("tab-btn-confirm"),
+    tabBtnRag: document.getElementById("tab-btn-rag"),
+    tabPanelConfirm: document.getElementById("tab-panel-confirm"),
+    tabPanelRag: document.getElementById("tab-panel-rag"),
+    ragStatusText: document.getElementById("rag-status-text"),
+    btnRagReindex: document.getElementById("btn-rag-reindex"),
+    ragSearchForm: document.getElementById("rag-search-form"),
+    ragQuery: document.getElementById("rag-query"),
+    ragMode: document.getElementById("rag-mode"),
+    ragSistema: document.getElementById("rag-sistema"),
+    btnRagSearch: document.getElementById("btn-rag-search"),
+    ragResultsMeta: document.getElementById("rag-results-meta"),
+    ragResultsList: document.getElementById("rag-results-list"),
   };
 
   function showToast(message) {
@@ -149,10 +162,90 @@
   function renderSystemOptions() {
     if (!state.dashboard) return;
     els.draftSistema.replaceChildren();
+    const prevRagSys = els.ragSistema.value;
+    els.ragSistema.replaceChildren(createEl("option", null, "Todos los sistemas"));
+    els.ragSistema.firstChild.value = "";
     state.dashboard.sistemas.forEach((sys) => {
       const opt = createEl("option", null, `${sys.nombre} (v${sys.version_actual})`);
       opt.value = String(sys.id);
       els.draftSistema.appendChild(opt);
+
+      const ragOpt = createEl("option", null, sys.nombre);
+      ragOpt.value = sys.nombre;
+      els.ragSistema.appendChild(ragOpt);
+    });
+    if (prevRagSys) els.ragSistema.value = prevRagSys;
+  }
+
+  function switchRightTab(tab) {
+    const isConfirm = tab === "confirm";
+    els.tabBtnConfirm.classList.toggle("is-active", isConfirm);
+    els.tabBtnRag.classList.toggle("is-active", !isConfirm);
+    els.tabBtnConfirm.setAttribute("aria-selected", String(isConfirm));
+    els.tabBtnRag.setAttribute("aria-selected", String(!isConfirm));
+    els.tabPanelConfirm.classList.toggle("hidden", !isConfirm);
+    els.tabPanelRag.classList.toggle("hidden", isConfirm);
+  }
+
+  async function refreshRagStatus() {
+    try {
+      const st = await apiFetch("/api/rag/status");
+      els.ragStatusText.textContent =
+        `Índice: ${st.fts_indexed}/${st.total_confirmadas} FTS5 · ` +
+        `${st.embeddings_indexed}/${st.total_confirmadas} Embeddings (${st.embedding_model})`;
+    } catch (err) {
+      els.ragStatusText.textContent = `No se pudo leer estado RAG: ${err.message}`;
+    }
+  }
+
+  function renderRagResults(data) {
+    els.ragResultsMeta.textContent =
+      `${data.total_results} resultado(s) · Modo usado: ${data.mode_used}` +
+      (data.fts_query ? ` · Tokens FTS5: ${data.fts_query}` : "");
+    els.ragResultsList.replaceChildren();
+
+    if (!data.results || data.results.length === 0) {
+      els.ragResultsList.appendChild(
+        createEl("div", "empty-state", "No se encontraron bitácoras confirmadas similares.")
+      );
+      return;
+    }
+
+    data.results.forEach((r) => {
+      const card = createEl("article", "rag-card");
+      const top = createEl("div", "rag-card-top");
+      top.appendChild(createEl("strong", null, `#${r.bitacora_id} · ${r.titulo}`));
+      top.appendChild(createEl("span", "chip", r.asesor));
+      card.appendChild(top);
+
+      card.appendChild(
+        createEl("div", "muted", `${r.sistema_nombre} · ${r.cliente_nombre} · ${r.fecha_servicio}`)
+      );
+
+      const badges = createEl("div", "rag-badges");
+      badges.appendChild(createEl("span", "rag-badge", `Origen: ${r.matched_by}`));
+      badges.appendChild(createEl("span", "rag-badge", `RRF: ${r.rrf_score}`));
+      if (r.fts_rank !== null) {
+        badges.appendChild(createEl("span", "rag-badge", `FTS5 #${r.fts_rank}`));
+      }
+      if (r.semantic_rank !== null) {
+        badges.appendChild(
+          createEl("span", "rag-badge", `Semántico #${r.semantic_rank} (${r.semantic_similarity})`)
+        );
+      }
+      card.appendChild(badges);
+
+      const prob = createEl("div", "rag-section");
+      prob.appendChild(createEl("strong", null, "Problema: "));
+      prob.appendChild(document.createTextNode(r.problema_reportado));
+      card.appendChild(prob);
+
+      const sol = createEl("div", "rag-section");
+      sol.appendChild(createEl("strong", null, "Solución: "));
+      sol.appendChild(document.createTextNode(r.solucion_aplicada));
+      card.appendChild(sol);
+
+      els.ragResultsList.appendChild(card);
     });
   }
 
@@ -324,6 +417,7 @@
       appendChatMessage("assistant", res.reply, res);
       if (res.pending_draft) {
         renderDraft(res.pending_draft);
+        switchRightTab("confirm");
         showToast(`Borrador #${res.pending_draft.id} listo para revisar y confirmar.`);
       }
       await refreshDashboard();
@@ -349,7 +443,7 @@
     renderDraft(null);
     els.chatFeed.replaceChildren();
     appendChatMessage("assistant", "Base de datos de demostración restaurada a su estado inicial.");
-    await refreshDashboard();
+    await Promise.all([refreshDashboard(), refreshRagStatus()]);
     showToast("Demo reiniciada.");
   });
 
@@ -392,9 +486,9 @@
         method: "POST",
       });
       renderDraft(null);
-      await refreshDashboard();
+      await Promise.all([refreshDashboard(), refreshRagStatus()]);
       showToast(
-        `Bitácora #${res.bitacora.id} confirmada. Nuevo saldo contable: ${res.estado_poliza.saldo_contable}h.`
+        `Bitácora #${res.bitacora.id} confirmada e indexada en RAG. Nuevo saldo contable: ${res.estado_poliza.saldo_contable}h.`
       );
       appendChatMessage(
         "assistant",
@@ -489,12 +583,55 @@
     }
   });
 
+  els.tabBtnConfirm.addEventListener("click", () => switchRightTab("confirm"));
+  els.tabBtnRag.addEventListener("click", () => {
+    switchRightTab("rag");
+    refreshRagStatus();
+  });
+
+  els.btnRagReindex.addEventListener("click", async () => {
+    els.btnRagReindex.disabled = true;
+    try {
+      const info = await apiFetch("/api/rag/reindex", { method: "POST" });
+      await refreshRagStatus();
+      showToast(
+        `RAG reindexado: ${info.fts_indexed} FTS5, ${info.embeddings_indexed} embeddings.`
+      );
+    } catch (err) {
+      showToast(err.message);
+    } finally {
+      els.btnRagReindex.disabled = false;
+    }
+  });
+
+  els.ragSearchForm.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    if (!els.ragSearchForm.reportValidity()) return;
+    els.btnRagSearch.disabled = true;
+    try {
+      const res = await apiFetch("/api/rag/search", {
+        method: "POST",
+        body: JSON.stringify({
+          query: els.ragQuery.value.trim(),
+          mode: els.ragMode.value,
+          sistema_nombre: els.ragSistema.value || null,
+          limit: 5,
+        }),
+      });
+      renderRagResults(res);
+    } catch (err) {
+      showToast(err.message);
+    } finally {
+      els.btnRagSearch.disabled = false;
+    }
+  });
+
   // Init
   (async function init() {
-    await Promise.all([refreshDashboard(), refreshLlmConfig()]);
+    await Promise.all([refreshDashboard(), refreshLlmConfig(), refreshRagStatus()]);
     appendChatMessage(
       "assistant",
-      "Hola. Estoy conectado al backend de pólizas. Puedes consultarme saldos reales/proyectados o dictarme en texto el soporte que acabas de terminar para preparar la bitácora."
+      "Hola. Estoy conectado al backend de pólizas y al índice RAG híbrido de bitácoras. Puedes consultarme saldos, buscar cómo resolvimos incidencias anteriores o reportar un servicio terminado."
     );
   })();
 })();

@@ -74,6 +74,25 @@ CREATE INDEX IF NOT EXISTS idx_polizas_cliente ON polizas(cliente_id, activa);
 CREATE INDEX IF NOT EXISTS idx_servicios_cliente ON servicios_pendientes(cliente_id, estado);
 CREATE INDEX IF NOT EXISTS idx_bitacoras_poliza ON bitacoras(poliza_id, estado);
 CREATE INDEX IF NOT EXISTS idx_bitacoras_cliente ON bitacoras(cliente_id, estado);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS bitacoras_fts USING fts5(
+    bitacora_id UNINDEXED,
+    sistema_nombre,
+    titulo,
+    problema_reportado,
+    diagnostico,
+    solucion_aplicada,
+    tokenize='unicode61 remove_diacritics 2'
+);
+
+CREATE TABLE IF NOT EXISTS bitacoras_embeddings (
+    bitacora_id INTEGER PRIMARY KEY,
+    model TEXT NOT NULL,
+    dim INTEGER NOT NULL,
+    vector BLOB NOT NULL,
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY (bitacora_id) REFERENCES bitacoras(id) ON DELETE CASCADE
+);
 """
 
 
@@ -109,6 +128,8 @@ def reset_db_tables(db_path: str | Path) -> None:
     """Elimina y recrea las tablas para reiniciar la base de datos de demo."""
     drop_sql = """
     PRAGMA foreign_keys = OFF;
+    DROP TABLE IF EXISTS bitacoras_embeddings;
+    DROP TABLE IF EXISTS bitacoras_fts;
     DROP TABLE IF EXISTS bitacoras;
     DROP TABLE IF EXISTS servicios_pendientes;
     DROP TABLE IF EXISTS polizas;

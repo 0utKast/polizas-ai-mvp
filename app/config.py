@@ -22,6 +22,7 @@ class Settings(BaseSettings):
 
     ollama_base_url: str = "http://127.0.0.1:11434/v1"
     ollama_native_url: str = "http://127.0.0.1:11434"
+    embedding_model: str = "nomic-embed-text:latest"
 
     gemini_api_key: str = ""
     openai_api_key: str = ""

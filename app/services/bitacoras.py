@@ -235,8 +235,15 @@ def actualizar_borrador_bitacora(
     return obtener_bitacora(conn, bitacora_id)
 
 
-def confirmar_bitacora(conn: sqlite3.Connection, bitacora_id: int) -> dict[str, Any]:
-    """Confirma un borrador en una transacción atómica y actualiza servicio asociado."""
+def confirmar_bitacora(
+    conn: sqlite3.Connection,
+    bitacora_id: int,
+    *,
+    rag_native_url: str = "http://127.0.0.1:11434",
+    rag_embedding_model: str = "nomic-embed-text:latest",
+    enable_rag_embeddings: bool = True,
+) -> dict[str, Any]:
+    """Confirma un borrador en una transacción atómica, actualiza servicio e indexa en RAG."""
     actual = obtener_bitacora(conn, bitacora_id)
     if actual["estado"] != "BORRADOR":
         raise RuntimeError(
@@ -271,9 +278,21 @@ def confirmar_bitacora(conn: sqlite3.Connection, bitacora_id: int) -> dict[str, 
         conn.rollback()
         raise
 
+    # Hook automático de Fase 2: indexar en FTS5 + Embeddings sin abortar la confirmación si falla Ollama
+    from app.rag.indexer import indexar_bitacora
+
+    rag_index = indexar_bitacora(
+        conn,
+        bitacora_id,
+        native_url=rag_native_url,
+        embedding_model=rag_embedding_model,
+        enable_embeddings=enable_rag_embeddings,
+    )
+
     return {
         "bitacora": obtener_bitacora(conn, bitacora_id),
         "estado_poliza": obtener_estado_poliza(conn, actual["cliente_id"]),
+        "rag_index": rag_index,
     }
 
 

@@ -8,6 +8,7 @@ import time
 from typing import Any
 
 from app.models.schemas import BitacoraDraftIn
+from app.rag.search import buscar_casos_similares
 from app.services.bitacoras import crear_borrador_bitacora
 from app.services.polizas import (
     buscar_clientes,
@@ -132,6 +133,39 @@ TOOLS_SCHEMA: list[dict[str, Any]] = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "buscar_casos_similares",
+            "description": (
+                "Busca en el histórico de bitácoras confirmadas (RAG híbrido: texto exacto FTS5 + similitud semántica) "
+                "incidencias técnicas similares ya resueltas, códigos de error (ej. CRP20214, NOM157, SUSPECT) "
+                "y qué asesor las atendió para sugerir soluciones o asignaciones."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {
+                        "type": "string",
+                        "description": "Descripción del problema, síntomas o código de error a buscar en el historial.",
+                    },
+                    "sistema_nombre": {
+                        "type": ["string", "null"],
+                        "description": "Filtro opcional por nombre de sistema (ej. 'CONTPAQi Comercial Premium'), o null para buscar en todos.",
+                    },
+                    "cliente_id": {
+                        "type": ["integer", "null"],
+                        "description": "Filtro opcional por ID de cliente si solo interesa su propio historial, o null.",
+                    },
+                    "limit": {
+                        "type": ["integer", "null"],
+                        "description": "Máximo de casos históricos a devolver (por defecto 4).",
+                    },
+                },
+                "required": ["query"],
+            },
+        },
+    },
 ]
 
 
@@ -149,6 +183,8 @@ def _summarize_tool_result(tool_name: str, result: Any) -> str:
         return f"{len(result)} póliza(s) con alerta"
     if tool_name == "proponer_bitacora":
         return f"Borrador #{result['id']} creado ({result['duracion_horas']}h, pendiente de confirmación)"
+    if tool_name == "buscar_casos_similares":
+        return f"{result['total_results']} caso(s) similar(es) ({result['mode_used']})"
     return "OK"
 
 
@@ -169,6 +205,8 @@ def execute_tool_call(
     raw_arguments: str | dict[str, Any],
     asesor: str,
     texto_original: str,
+    rag_native_url: str = "http://127.0.0.1:11434",
+    rag_embedding_model: str = "nomic-embed-text:latest",
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Ejecuta una tool y devuelve (resultado_json_para_llm, traza_para_ui)."""
     t0 = time.perf_counter()
@@ -214,6 +252,24 @@ def execute_tool_call(
                 texto_original=texto_original,
             )
             result = crear_borrador_bitacora(conn, draft_in)
+        elif tool_name == "buscar_casos_similares":
+            raw_sis = args.get("sistema_nombre")
+            sis_filter = (
+                None
+                if raw_sis is None or str(raw_sis).strip().lower() in {"", "none", "null"}
+                else str(raw_sis).strip()
+            )
+            limit_val = _coerce_optional_int(args.get("limit")) or 4
+            result = buscar_casos_similares(
+                conn,
+                str(args.get("query", "")),
+                sistema_nombre=sis_filter,
+                cliente_id=_coerce_optional_int(args.get("cliente_id")),
+                limit=max(1, min(10, limit_val)),
+                mode="hybrid",
+                native_url=rag_native_url,
+                embedding_model=rag_embedding_model,
+            )
         else:
             ok = False
             result = {"error": f"Herramienta desconocida: {tool_name}"}

@@ -10,7 +10,7 @@
   <header class="topbar">
     <div class="topbar-brand">
       <h1>Bitácoras &amp; Pólizas IA</h1>
-      <span class="subtitle">Fase 1 · Datos deterministas + Agente Multi-Modelo + Confirmación Humana</span>
+      <span class="subtitle">Fase 2 · Datos SQL + RAG Híbrido (FTS5 + Embeddings RRF) + Confirmación Humana</span>
     </div>
     <div class="topbar-actions">
       <div class="model-pill" id="model-pill" aria-live="polite">
@@ -69,6 +69,12 @@
         <button type="button" class="prompt-chip" data-prompt="Atendí a Distribuidora del Norte 1.5 horas en Comercial Premium para configurar la nueva serie de facturación de sucursal Monterrey y ajustar su PDF.">
           Reportar bitácora Norte (1.5h)
         </button>
+        <button type="button" class="prompt-chip prompt-chip-rag" data-prompt="A un cliente se le fue la luz y su base comercial no abre, ¿hemos resuelto algo parecido antes y a qué asesor se lo asignamos?">
+          RAG Semántico: apagón / base dañada
+        </button>
+        <button type="button" class="prompt-chip prompt-chip-rag" data-prompt="¿Cómo se resolvió antes el error CRP20214 en complemento de pagos?">
+          RAG Léxico: error CRP20214
+        </button>
       </div>
 
       <div id="chat-feed" class="chat-feed" aria-live="polite"></div>
@@ -89,8 +95,32 @@
       </form>
     </section>
 
-    <!-- Panel derecho: Borrador editable + Confirmación Humana + Historial -->
+    <!-- Panel derecho: Tabs (Confirmación Humana | Buscador RAG Híbrido) -->
     <aside class="panel panel-right" aria-labelledby="heading-draft">
+      <div class="right-tabs" role="tablist" aria-label="Vistas del panel derecho">
+        <button
+          type="button"
+          role="tab"
+          id="tab-btn-confirm"
+          class="tab-btn is-active"
+          aria-selected="true"
+          aria-controls="tab-panel-confirm"
+        >
+          Confirmación &amp; Historial
+        </button>
+        <button
+          type="button"
+          role="tab"
+          id="tab-btn-rag"
+          class="tab-btn"
+          aria-selected="false"
+          aria-controls="tab-panel-rag"
+        >
+          RAG Híbrido
+        </button>
+      </div>
+
+      <div id="tab-panel-confirm" role="tabpanel" aria-labelledby="tab-btn-confirm">
       <div class="panel-header">
         <h2 id="heading-draft">Confirmación Humana</h2>
         <span class="chip chip-info" id="draft-status-chip">Sin borrador</span>
@@ -172,6 +202,50 @@
         <h3 id="heading-history">Últimas bitácoras confirmadas</h3>
         <div id="history-list" class="history-list"></div>
       </section>
+      </div>
+
+      <div id="tab-panel-rag" role="tabpanel" aria-labelledby="tab-btn-rag" class="hidden">
+        <div class="panel-header">
+          <h2>Explorador RAG Híbrido</h2>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-rag-reindex">Reindexar</button>
+        </div>
+        <p class="panel-note" id="rag-status-text" aria-live="polite">Cargando estado del índice...</p>
+
+        <search>
+          <form id="rag-search-form" class="rag-search-form">
+            <div class="field">
+              <label for="rag-query">Consulta o código de error <span aria-hidden="true">*</span></label>
+              <input
+                type="search"
+                id="rag-query"
+                name="query"
+                required
+                placeholder="Ej. se fue la luz, CRP20214, NOM157, CFDI 4.0"
+              >
+            </div>
+            <div class="field-row">
+              <div class="field">
+                <label for="rag-mode">Modo</label>
+                <select id="rag-mode" name="mode">
+                  <option value="hybrid">Híbrido (RRF: FTS5 + Embeddings)</option>
+                  <option value="lexical">Solo Léxico (SQLite FTS5 BM25)</option>
+                  <option value="semantic">Solo Semántico (nomic-embed-text)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="rag-sistema">Sistema</label>
+                <select id="rag-sistema" name="sistema_nombre">
+                  <option value="">Todos los sistemas</option>
+                </select>
+              </div>
+            </div>
+            <button type="submit" class="btn btn-primary" id="btn-rag-search">Buscar casos similares</button>
+          </form>
+        </search>
+
+        <div id="rag-results-meta" class="panel-note" style="margin-top: 0.6rem;"></div>
+        <div id="rag-results-list" class="rag-results-list" aria-live="polite"></div>
+      </div>
     </aside>
   </main>
 

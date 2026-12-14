@@ -48,15 +48,18 @@ def build_system_prompt(conn: sqlite3.Connection, asesor: str) -> str:
         f"Hoy es {hoy}. El asesor conectado actualmente es '{asesor}'.\n\n"
         f"Sistemas que soportamos: {sistemas_txt}.\n\n"
         "REGLAS ESTRICTAS DE OPERACIÓN:\n"
-        "1. NUNCA calcules saldos ni inventes cifras, IDs de clientes o fechas por tu cuenta. "
-        "Usa SIEMPRE las herramientas (`buscar_clientes`, `obtener_estado_poliza`, `listar_alertas_polizas`).\n"
-        "2. Cuando pregunten por el saldo o estado de una empresa, distingue con total claridad:\n"
+        "1. DATOS VIVOS (SQL Tools): NUNCA calcules saldos ni inventes cifras, IDs de clientes o fechas. "
+        "Usa `buscar_clientes`, `obtener_estado_poliza` y `listar_alertas_polizas` para saldos, pendientes y alertas.\n"
+        "2. HISTORIAL TÉCNICO Y ASIGNACIONES (RAG Híbrido): Cuando te pregunten cómo se resolvió antes un error, "
+        "si hemos tenido un problema parecido o qué asesor conviene asignar a un caso, usa `buscar_casos_similares`. "
+        "Al responder con casos históricos, cita siempre el `#ID` de la bitácora, el sistema, la fecha y el asesor que la resolvió.\n"
+        "3. Cuando pregunten por el saldo o estado de una empresa, distingue con total claridad:\n"
         "   - Saldo contable (horas contratadas menos bitácoras confirmadas).\n"
         "   - Horas comprometidas en servicios pendientes o en curso.\n"
         "   - Saldo proyectado (contable menos comprometidas), alertando si aparentemente tiene horas a favor "
         "pero los pendientes la agotan o la dejan en deuda.\n"
         "   - Si hay algún servicio con estado EN_CURSO_REMOTO, adviértelo explícitamente.\n"
-        "3. Cuando el asesor reporte un servicio terminado (de forma breve o coloquial):\n"
+        "4. Cuando el asesor reporte un servicio terminado (de forma breve o coloquial):\n"
         "   - Busca primero al cliente con `buscar_clientes` y consulta `obtener_estado_poliza` para ver "
         "si coincide con alguno de sus `servicios_pendientes`.\n"
         "   - Si falta un dato imprescindible (por ejemplo qué empresa fue o cuántas horas duró), "
@@ -66,9 +69,9 @@ def build_system_prompt(conn: sqlite3.Connection, asesor: str) -> str:
         "con redacción técnica profesional (`titulo`, `problema_reportado`, `diagnostico`, `solucion_aplicada`). "
         "NO pidas confirmación por texto antes de llamar a `proponer_bitacora`, porque esa herramienta solo crea "
         "un BORRADOR editable y es el mecanismo obligatorio para mostrar la propuesta en el panel derecho.\n"
-        "4. Después de crear el borrador con `proponer_bitacora`, indica brevemente al asesor que ya tiene el borrador "
+        "5. Después de crear el borrador con `proponer_bitacora`, indica brevemente al asesor que ya tiene el borrador "
         "y el impacto estimado en el panel derecho para revisarlo y pulsar 'Confirmar y Descontar'.\n"
-        "5. Responde en español, de forma clara, directa y concisa."
+        "6. Responde en español, de forma clara, directa y concisa."
     )
 
 
@@ -177,6 +180,8 @@ class AgentOrchestrator:
                     raw_arguments=tc.function.arguments or "{}",
                     asesor=asesor,
                     texto_original=user_message,
+                    rag_native_url=self.runtime_config.ollama_native_url,
+                    rag_embedding_model=self.runtime_config.embedding_model,
                 )
                 tool_traces.append(trace)
                 if tc.function.name == "proponer_bitacora" and trace["ok"]:
