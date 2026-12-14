@@ -1,0 +1,500 @@
+(() => {
+  const SESSION_ID = "sesion-principal";
+
+  const state = {
+    dashboard: null,
+    llmConfig: null,
+    currentDraft: null,
+    busy: false,
+  };
+
+  const els = {
+    activeModelLabel: document.getElementById("active-model-label"),
+    alertsCountChip: document.getElementById("alerts-count-chip"),
+    clientsList: document.getElementById("clients-list"),
+    chatFeed: document.getElementById("chat-feed"),
+    chatForm: document.getElementById("chat-form"),
+    chatInput: document.getElementById("chat-input"),
+    asesorSelect: document.getElementById("asesor-select"),
+    btnSendChat: document.getElementById("btn-send-chat"),
+    btnResetChat: document.getElementById("btn-reset-chat"),
+    btnResetDemo: document.getElementById("btn-reset-demo"),
+    draftStatusChip: document.getElementById("draft-status-chip"),
+    draftEmpty: document.getElementById("draft-empty"),
+    draftForm: document.getElementById("draft-form"),
+    draftId: document.getElementById("draft-id"),
+    draftCliente: document.getElementById("draft-cliente"),
+    draftHoras: document.getElementById("draft-horas"),
+    draftSistema: document.getElementById("draft-sistema"),
+    draftFecha: document.getElementById("draft-fecha"),
+    draftTitulo: document.getElementById("draft-titulo"),
+    draftProblema: document.getElementById("draft-problema"),
+    draftDiagnostico: document.getElementById("draft-diagnostico"),
+    draftSolucion: document.getElementById("draft-solucion"),
+    impactContable: document.getElementById("impact-contable"),
+    impactProyectado: document.getElementById("impact-proyectado"),
+    impactNote: document.getElementById("impact-note"),
+    btnDiscardDraft: document.getElementById("btn-discard-draft"),
+    btnSaveDraft: document.getElementById("btn-save-draft"),
+    btnConfirmDraft: document.getElementById("btn-confirm-draft"),
+    historyList: document.getElementById("history-list"),
+    llmDialog: document.getElementById("llm-dialog"),
+    llmForm: document.getElementById("llm-form"),
+    btnOpenLlmModal: document.getElementById("btn-open-llm-modal"),
+    btnCloseLlmModal: document.getElementById("btn-close-llm-modal"),
+    llmProvider: document.getElementById("llm-provider"),
+    llmModelSelect: document.getElementById("llm-model-select"),
+    llmModelInput: document.getElementById("llm-model-input"),
+    llmOllamaUrl: document.getElementById("llm-ollama-url"),
+    llmCustomUrl: document.getElementById("llm-custom-url"),
+    llmApiKey: document.getElementById("llm-api-key"),
+    llmPersist: document.getElementById("llm-persist"),
+    fieldOllamaUrl: document.getElementById("field-ollama-url"),
+    fieldCustomUrl: document.getElementById("field-custom-url"),
+    fieldApiKey: document.getElementById("field-api-key"),
+    apiKeyStatus: document.getElementById("api-key-status"),
+    providerNotes: document.getElementById("provider-notes"),
+    llmTestResult: document.getElementById("llm-test-result"),
+    btnTestLlm: document.getElementById("btn-test-llm"),
+    toast: document.getElementById("toast"),
+  };
+
+  function showToast(message) {
+    els.toast.textContent = message;
+    els.toast.classList.remove("hidden");
+    clearTimeout(showToast._timer);
+    showToast._timer = setTimeout(() => {
+      els.toast.classList.add("hidden");
+    }, 3600);
+  }
+
+  async function apiFetch(url, options = {}) {
+    const resp = await fetch(url, {
+      headers: { "Content-Type": "application/json" },
+      ...options,
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      throw new Error(data.detail || `Error HTTP ${resp.status}`);
+    }
+    return data;
+  }
+
+  function createEl(tag, className, text) {
+    const el = document.createElement(tag);
+    if (className) el.className = className;
+    if (text !== undefined && text !== null) el.textContent = String(text);
+    return el;
+  }
+
+  function renderClients() {
+    const dash = state.dashboard;
+    if (!dash) return;
+    els.alertsCountChip.textContent = `${dash.alertas.length} alerta(s)`;
+    els.clientsList.replaceChildren();
+
+    dash.clientes.forEach((cli) => {
+      const card = createEl("article", "client-card");
+
+      const top = createEl("div", "client-card-top");
+      top.appendChild(createEl("div", "client-name", cli.cliente_nombre));
+
+      const badges = createEl("div");
+      badges.appendChild(createEl("span", `badge badge-${cli.semaforo}`, cli.semaforo.replace("_", " ")));
+      if (cli.tiene_servicio_remoto_activo) {
+        badges.appendChild(createEl("span", "badge badge-REMOTO", "Remoto activo"));
+      }
+      top.appendChild(badges);
+      card.appendChild(top);
+
+      card.appendChild(
+        createEl(
+          "div",
+          "client-meta",
+          `${cli.nombre_plan} · Vence en ${cli.dias_para_vencer} días (${cli.fecha_vencimiento})`
+        )
+      );
+
+      const total = Math.max(cli.horas_contratadas, 0.1);
+      const usedPct = Math.min(100, (cli.horas_consumidas / total) * 100);
+      const commPct = Math.min(100 - usedPct, (cli.horas_comprometidas / total) * 100);
+
+      const track = createEl("div", "progress-track");
+      const usedBar = createEl("div", "progress-used");
+      usedBar.style.width = `${usedPct}%`;
+      const commBar = createEl("div", "progress-committed");
+      commBar.style.width = `${commPct}%`;
+      track.append(usedBar, commBar);
+      card.appendChild(track);
+
+      const nums = createEl("div", "client-numbers");
+      nums.appendChild(createEl("span", null, `Contable: ${cli.saldo_contable}h / ${cli.horas_contratadas}h`));
+      nums.appendChild(createEl("span", null, `Proyectado: ${cli.saldo_proyectado}h`));
+      card.appendChild(nums);
+
+      if (cli.servicios_pendientes.length > 0) {
+        const pendBox = createEl("div", "pending-mini");
+        const titles = cli.servicios_pendientes
+          .map((sp) => `• [${sp.estado}] ${sp.sistema_nombre} (${sp.horas_estimadas}h)`)
+          .join("\n");
+        pendBox.textContent = titles;
+        pendBox.style.whiteSpace = "pre-line";
+        card.appendChild(pendBox);
+      }
+
+      els.clientsList.appendChild(card);
+    });
+  }
+
+  function renderSystemOptions() {
+    if (!state.dashboard) return;
+    els.draftSistema.replaceChildren();
+    state.dashboard.sistemas.forEach((sys) => {
+      const opt = createEl("option", null, `${sys.nombre} (v${sys.version_actual})`);
+      opt.value = String(sys.id);
+      els.draftSistema.appendChild(opt);
+    });
+  }
+
+  function renderDraft(draft) {
+    state.currentDraft = draft;
+    if (!draft) {
+      els.draftStatusChip.textContent = "Sin borrador";
+      els.draftEmpty.classList.remove("hidden");
+      els.draftForm.classList.add("hidden");
+      return;
+    }
+
+    els.draftStatusChip.textContent = `Borrador #${draft.id}`;
+    els.draftEmpty.classList.add("hidden");
+    els.draftForm.classList.remove("hidden");
+
+    els.draftId.value = String(draft.id);
+    els.draftCliente.value = draft.cliente_nombre;
+    els.draftHoras.value = String(draft.duracion_horas);
+    els.draftSistema.value = String(draft.sistema_id);
+    els.draftFecha.value = draft.fecha_servicio;
+    els.draftTitulo.value = draft.titulo;
+    els.draftProblema.value = draft.problema_reportado;
+    els.draftDiagnostico.value = draft.diagnostico;
+    els.draftSolucion.value = draft.solucion_aplicada;
+
+    if (draft.impacto_poliza) {
+      const imp = draft.impacto_poliza;
+      els.impactContable.textContent = `${imp.saldo_contable_antes}h → ${imp.saldo_contable_despues}h`;
+      els.impactProyectado.textContent = `${imp.saldo_proyectado_antes}h → ${imp.saldo_proyectado_despues}h`;
+      els.impactNote.textContent = imp.cierra_servicio_pendiente
+        ? `Cierra servicio pendiente (libera ${imp.horas_liberadas_pendiente}h comprometidas). Nuevo estado: ${imp.semaforo_despues}.`
+        : `Descuento nuevo de ${imp.horas_a_descontar}h. Nuevo estado: ${imp.semaforo_despues}.`;
+    }
+  }
+
+  function renderHistory() {
+    if (!state.dashboard) return;
+    els.historyList.replaceChildren();
+    state.dashboard.confirmadas.slice(0, 6).forEach((b) => {
+      const item = createEl("div", "history-item");
+      item.appendChild(createEl("strong", null, `${b.cliente_nombre} (${b.duracion_horas}h)`));
+      item.appendChild(createEl("div", null, `${b.sistema_nombre} · ${b.titulo}`));
+      item.appendChild(createEl("div", "muted", `${b.asesor} · ${b.fecha_servicio}`));
+      els.historyList.appendChild(item);
+    });
+  }
+
+  function appendChatMessage(role, text, meta = null) {
+    const bubble = createEl("article", `msg msg-${role}`);
+    bubble.appendChild(createEl("div", null, text));
+
+    if (meta) {
+      bubble.appendChild(
+        createEl(
+          "div",
+          "msg-meta",
+          `${meta.provider} · ${meta.model} · ${(meta.latency_ms / 1000).toFixed(1)}s`
+        )
+      );
+
+      if (meta.tool_traces && meta.tool_traces.length > 0) {
+        const det = createEl("details", "msg-details");
+        det.appendChild(createEl("summary", null, `Herramientas ejecutadas (${meta.tool_traces.length})`));
+        meta.tool_traces.forEach((tr) => {
+          det.appendChild(
+            createEl("div", "trace-item", `• ${tr.tool}(${JSON.stringify(tr.arguments)}) → ${tr.summary} [${tr.duration_ms}ms]`)
+          );
+        });
+        bubble.appendChild(det);
+      }
+
+      if (meta.thinking) {
+        const detThink = createEl("details", "msg-details");
+        detThink.appendChild(createEl("summary", null, "Ver razonamiento interno del modelo"));
+        detThink.appendChild(createEl("div", "trace-item", meta.thinking));
+        bubble.appendChild(detThink);
+      }
+    }
+
+    els.chatFeed.appendChild(bubble);
+    els.chatFeed.scrollTop = els.chatFeed.scrollHeight;
+  }
+
+  function renderModelPill() {
+    if (!state.llmConfig) return;
+    els.activeModelLabel.textContent = `${state.llmConfig.provider} · ${state.llmConfig.model}`;
+  }
+
+  function syncLlmDialogFields() {
+    if (!state.llmConfig) return;
+    const provider = els.llmProvider.value;
+    const info = state.llmConfig.providers[provider];
+
+    els.providerNotes.textContent = info ? info.notes : "";
+    els.fieldOllamaUrl.classList.toggle("hidden", provider !== "ollama");
+    els.fieldCustomUrl.classList.toggle("hidden", provider !== "custom");
+    els.fieldApiKey.classList.toggle("hidden", !(info && info.requires_api_key) && provider !== "custom");
+
+    if (info && info.requires_api_key) {
+      els.apiKeyStatus.textContent = info.has_api_key ? "(ya configurada en memoria/.env)" : "(pendiente)";
+    } else {
+      els.apiKeyStatus.textContent = "";
+    }
+
+    els.llmModelSelect.replaceChildren();
+    const models = info ? info.models : [];
+    if (models.length === 0) {
+      els.llmModelSelect.appendChild(createEl("option", null, "Escribe el nombre del modelo abajo"));
+    } else {
+      models.forEach((m) => {
+        els.llmModelSelect.appendChild(createEl("option", null, m));
+      });
+      if (models.includes(state.llmConfig.model)) {
+        els.llmModelSelect.value = state.llmConfig.model;
+      }
+      if (!els.llmModelInput.value || els.llmProvider.value !== state.llmConfig.provider) {
+        els.llmModelInput.value = models[0];
+      }
+    }
+  }
+
+  async function refreshDashboard() {
+    state.dashboard = await apiFetch("/api/dashboard");
+    renderClients();
+    renderSystemOptions();
+    renderHistory();
+
+    if (state.currentDraft) {
+      const stillOpen = state.dashboard.borradores.find((b) => b.id === state.currentDraft.id);
+      renderDraft(stillOpen || null);
+    } else if (state.dashboard.borradores.length > 0) {
+      renderDraft(state.dashboard.borradores[0]);
+    }
+  }
+
+  async function refreshLlmConfig() {
+    state.llmConfig = await apiFetch("/api/llm/config");
+    renderModelPill();
+  }
+
+  // Event listeners
+  document.querySelectorAll(".prompt-chip").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      els.chatInput.value = btn.dataset.prompt || "";
+      els.chatInput.focus();
+    });
+  });
+
+  els.chatForm.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const text = els.chatInput.value.trim();
+    if (!text || state.busy) return;
+
+    state.busy = true;
+    els.btnSendChat.disabled = true;
+    appendChatMessage("user", text);
+    els.chatInput.value = "";
+
+    try {
+      const res = await apiFetch("/api/chat", {
+        method: "POST",
+        body: JSON.stringify({
+          session_id: SESSION_ID,
+          message: text,
+          asesor: els.asesorSelect.value,
+        }),
+      });
+      appendChatMessage("assistant", res.reply, res);
+      if (res.pending_draft) {
+        renderDraft(res.pending_draft);
+        showToast(`Borrador #${res.pending_draft.id} listo para revisar y confirmar.`);
+      }
+      await refreshDashboard();
+    } catch (err) {
+      appendChatMessage("assistant", `Error: ${err.message}`);
+    } finally {
+      state.busy = false;
+      els.btnSendChat.disabled = false;
+    }
+  });
+
+  els.btnResetChat.addEventListener("click", async () => {
+    await apiFetch("/api/chat/reset", {
+      method: "POST",
+      body: JSON.stringify({ session_id: SESSION_ID }),
+    });
+    els.chatFeed.replaceChildren();
+    appendChatMessage("assistant", "Conversación reiniciada. ¿Qué servicio terminaste o qué póliza quieres revisar?");
+  });
+
+  els.btnResetDemo.addEventListener("click", async () => {
+    await apiFetch("/api/demo/reset", { method: "POST" });
+    renderDraft(null);
+    els.chatFeed.replaceChildren();
+    appendChatMessage("assistant", "Base de datos de demostración restaurada a su estado inicial.");
+    await refreshDashboard();
+    showToast("Demo reiniciada.");
+  });
+
+  function readDraftPayload() {
+    return {
+      duracion_horas: parseFloat(els.draftHoras.value),
+      sistema_id: parseInt(els.draftSistema.value, 10),
+      fecha_servicio: els.draftFecha.value,
+      titulo: els.draftTitulo.value.trim(),
+      problema_reportado: els.draftProblema.value.trim(),
+      diagnostico: els.draftDiagnostico.value.trim(),
+      solucion_aplicada: els.draftSolucion.value.trim(),
+    };
+  }
+
+  els.btnSaveDraft.addEventListener("click", async () => {
+    if (!state.currentDraft || !els.draftForm.reportValidity()) return;
+    try {
+      const updated = await apiFetch(`/api/bitacoras/${state.currentDraft.id}`, {
+        method: "PATCH",
+        body: JSON.stringify(readDraftPayload()),
+      });
+      renderDraft(updated);
+      showToast("Borrador actualizado e impacto recalculado.");
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
+
+  els.draftForm.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    if (!state.currentDraft || !els.draftForm.reportValidity()) return;
+    els.btnConfirmDraft.disabled = true;
+    try {
+      await apiFetch(`/api/bitacoras/${state.currentDraft.id}`, {
+        method: "PATCH",
+        body: JSON.stringify(readDraftPayload()),
+      });
+      const res = await apiFetch(`/api/bitacoras/${state.currentDraft.id}/confirmar`, {
+        method: "POST",
+      });
+      renderDraft(null);
+      await refreshDashboard();
+      showToast(
+        `Bitácora #${res.bitacora.id} confirmada. Nuevo saldo contable: ${res.estado_poliza.saldo_contable}h.`
+      );
+      appendChatMessage(
+        "assistant",
+        `Confirmada la bitácora #${res.bitacora.id} de ${res.estado_poliza.cliente_nombre}. Saldo contable actual: ${res.estado_poliza.saldo_contable}h | Proyectado: ${res.estado_poliza.saldo_proyectado}h (${res.estado_poliza.semaforo}).`
+      );
+    } catch (err) {
+      showToast(err.message);
+    } finally {
+      els.btnConfirmDraft.disabled = false;
+    }
+  });
+
+  els.btnDiscardDraft.addEventListener("click", async () => {
+    if (!state.currentDraft) return;
+    try {
+      await apiFetch(`/api/bitacoras/${state.currentDraft.id}/descartar`, { method: "POST" });
+      renderDraft(null);
+      await refreshDashboard();
+      showToast("Borrador descartado sin modificar horas.");
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
+
+  // Modal LLM
+  els.btnOpenLlmModal.addEventListener("click", async () => {
+    await refreshLlmConfig();
+    els.llmProvider.value = state.llmConfig.provider;
+    els.llmModelInput.value = state.llmConfig.model;
+    els.llmOllamaUrl.value = state.llmConfig.ollama_base_url;
+    els.llmCustomUrl.value = state.llmConfig.custom_base_url || "";
+    els.llmApiKey.value = "";
+    els.llmTestResult.classList.add("hidden");
+    syncLlmDialogFields();
+    els.llmDialog.showModal();
+  });
+
+  els.btnCloseLlmModal.addEventListener("click", () => els.llmDialog.close());
+
+  els.llmProvider.addEventListener("change", syncLlmDialogFields);
+  els.llmModelSelect.addEventListener("change", () => {
+    if (els.llmModelSelect.value && !els.llmModelSelect.value.startsWith("Escribe ")) {
+      els.llmModelInput.value = els.llmModelSelect.value;
+    }
+  });
+
+  async function saveLlmConfigFromForm() {
+    const payload = {
+      provider: els.llmProvider.value,
+      model: els.llmModelInput.value.trim(),
+      ollama_base_url: els.llmOllamaUrl.value.trim() || null,
+      custom_base_url: els.llmCustomUrl.value.trim() || null,
+      api_key: els.llmApiKey.value.trim() || null,
+      persist_to_env: els.llmPersist.checked,
+    };
+    state.llmConfig = await apiFetch("/api/llm/config", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    renderModelPill();
+  }
+
+  els.btnTestLlm.addEventListener("click", async () => {
+    if (!els.llmForm.reportValidity()) return;
+    els.btnTestLlm.disabled = true;
+    els.llmTestResult.classList.remove("hidden");
+    els.llmTestResult.textContent = "Probando conexión con el modelo...";
+    try {
+      await saveLlmConfigFromForm();
+      const res = await apiFetch("/api/llm/test", { method: "POST" });
+      if (res.ok) {
+        els.llmTestResult.textContent = `Conexión OK (${res.latency_ms} ms): "${res.reply_preview}"`;
+      } else {
+        els.llmTestResult.textContent = `Error: ${res.error}`;
+      }
+    } catch (err) {
+      els.llmTestResult.textContent = `Error: ${err.message}`;
+    } finally {
+      els.btnTestLlm.disabled = false;
+    }
+  });
+
+  els.llmForm.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    if (!els.llmForm.reportValidity()) return;
+    try {
+      await saveLlmConfigFromForm();
+      els.llmDialog.close();
+      showToast(`Modelo activo: ${state.llmConfig.provider} · ${state.llmConfig.model}`);
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
+
+  // Init
+  (async function init() {
+    await Promise.all([refreshDashboard(), refreshLlmConfig()]);
+    appendChatMessage(
+      "assistant",
+      "Hola. Estoy conectado al backend de pólizas. Puedes consultarme saldos reales/proyectados o dictarme en texto el soporte que acabas de terminar para preparar la bitácora."
+    );
+  })();
+})();

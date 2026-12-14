@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Asistente Interno de Bitácoras y Pólizas (Fase 1)</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-brand">
+      <h1>Bitácoras &amp; Pólizas IA</h1>
+      <span class="subtitle">Fase 1 · Datos deterministas + Agente Multi-Modelo + Confirmación Humana</span>
+    </div>
+    <div class="topbar-actions">
+      <div class="model-pill" id="model-pill" aria-live="polite">
+        <span class="dot" aria-hidden="true"></span>
+        <span id="active-model-label">Cargando modelo...</span>
+      </div>
+      <button type="button" class="btn btn-secondary" id="btn-open-llm-modal">
+        Cambiar modelo
+      </button>
+      <button type="button" class="btn btn-ghost" id="btn-reset-demo">
+        Reiniciar demo
+      </button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <!-- Panel izquierdo: Dashboard determinista de pólizas -->
+    <aside class="panel panel-left" aria-labelledby="heading-polizas">
+      <div class="panel-header">
+        <h2 id="heading-polizas">Pólizas y Saldos Reales</h2>
+        <span class="chip" id="alerts-count-chip">0 alertas</span>
+      </div>
+      <p class="panel-note">
+        Cálculo 100% SQL/Python. El LLM consulta estos datos mediante herramientas, nunca resta horas por su cuenta.
+      </p>
+      <div id="clients-list" class="clients-list" aria-live="polite"></div>
+    </aside>
+
+    <!-- Panel central: Chat del asesor con el agente -->
+    <section class="panel panel-center" aria-labelledby="heading-chat">
+      <div class="panel-header">
+        <div>
+          <h2 id="heading-chat">Asistente para Asesores</h2>
+          <p class="panel-note">Reporta un servicio terminado o consulta saldos proyectados.</p>
+        </div>
+        <div class="asesor-picker">
+          <label for="asesor-select">Asesor:</label>
+          <select id="asesor-select" name="asesor">
+            <option value="Miguel Torres">Miguel Torres</option>
+            <option value="Ana Morales">Ana Morales</option>
+            <option value="Luis Herrera">Luis Herrera</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="quick-prompts" aria-label="Ejemplos rápidos">
+        <button type="button" class="prompt-chip" data-prompt="¿Qué empresas tienen adeudo o riesgo de quedarse sin horas con sus pendientes?">
+          Consultar alertas y riesgos
+        </button>
+        <button type="button" class="prompt-chip" data-prompt="¿Cómo va el saldo de Constructora Horizonte? ¿Tiene algún servicio remoto activo?">
+          Saldo Constructora Horizonte
+        </button>
+        <button type="button" class="prompt-chip" data-prompt="Acabo de terminar soporte con Constructora Horizonte en CONTPAQi Nóminas por 2 horas, les ajusté el cálculo de PTU y los conceptos exentos de la cuadrilla de obra porque les salía mal el timbrado.">
+          Reportar bitácora (2h)
+        </button>
+        <button type="button" class="prompt-chip" data-prompt="Atendí a Distribuidora del Norte 1.5 horas en Comercial Premium para configurar la nueva serie de facturación de sucursal Monterrey y ajustar su PDF.">
+          Reportar bitácora Norte (1.5h)
+        </button>
+      </div>
+
+      <div id="chat-feed" class="chat-feed" aria-live="polite"></div>
+
+      <form id="chat-form" class="chat-form">
+        <label for="chat-input" class="visually-hidden">Escribe tu mensaje o reporte de servicio</label>
+        <textarea
+          id="chat-input"
+          name="message"
+          rows="3"
+          required
+          placeholder="Ej. Terminé con Clínica Dental Reforma en ERP Inventarios Pro, 1 hora: di de alta el almacén de insumos y ajusté permisos..."
+        ></textarea>
+        <div class="chat-form-actions">
+          <button type="button" class="btn btn-ghost" id="btn-reset-chat">Nueva conversación</button>
+          <button type="submit" class="btn btn-primary" id="btn-send-chat">Enviar al agente</button>
+        </div>
+      </form>
+    </section>
+
+    <!-- Panel derecho: Borrador editable + Confirmación Humana + Historial -->
+    <aside class="panel panel-right" aria-labelledby="heading-draft">
+      <div class="panel-header">
+        <h2 id="heading-draft">Confirmación Humana</h2>
+        <span class="chip chip-info" id="draft-status-chip">Sin borrador</span>
+      </div>
+
+      <div id="draft-empty" class="empty-state">
+        <p>Cuando reportes un servicio en el chat, el agente redactará un borrador técnico y calculará el impacto en la póliza aquí.</p>
+        <p class="muted">Nada se descuenta de la base de datos hasta que pulses <strong>Confirmar y Descontar</strong>.</p>
+      </div>
+
+      <form id="draft-form" class="draft-form hidden">
+        <input type="hidden" id="draft-id" name="id">
+
+        <div class="impact-card" id="impact-card">
+          <div class="impact-title">Impacto exacto en póliza (simulación SQL)</div>
+          <div class="impact-grid">
+            <div>
+              <span class="impact-label">Saldo contable</span>
+              <strong id="impact-contable">-</strong>
+            </div>
+            <div>
+              <span class="impact-label">Saldo proyectado</span>
+              <strong id="impact-proyectado">-</strong>
+            </div>
+          </div>
+          <p id="impact-note" class="impact-note"></p>
+        </div>
+
+        <div class="field-row">
+          <div class="field">
+            <label for="draft-cliente">Cliente</label>
+            <input type="text" id="draft-cliente" readonly>
+          </div>
+          <div class="field field-small">
+            <label for="draft-horas">Horas <span aria-hidden="true">*</span></label>
+            <input type="number" id="draft-horas" name="duracion_horas" step="0.25" min="0.25" max="24" required>
+          </div>
+        </div>
+
+        <div class="field-row">
+          <div class="field">
+            <label for="draft-sistema">Sistema <span aria-hidden="true">*</span></label>
+            <select id="draft-sistema" name="sistema_id" required></select>
+          </div>
+          <div class="field field-small">
+            <label for="draft-fecha">Fecha <span aria-hidden="true">*</span></label>
+            <input type="date" id="draft-fecha" name="fecha_servicio" required>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="draft-titulo">Título de bitácora <span aria-hidden="true">*</span></label>
+          <input type="text" id="draft-titulo" name="titulo" minlength="3" required>
+        </div>
+
+        <div class="field">
+          <label for="draft-problema">Problema reportado <span aria-hidden="true">*</span></label>
+          <textarea id="draft-problema" name="problema_reportado" rows="2" minlength="3" required></textarea>
+        </div>
+
+        <div class="field">
+          <label for="draft-diagnostico">Diagnóstico técnico <span aria-hidden="true">*</span></label>
+          <textarea id="draft-diagnostico" name="diagnostico" rows="2" minlength="3" required></textarea>
+        </div>
+
+        <div class="field">
+          <label for="draft-solucion">Solución aplicada <span aria-hidden="true">*</span></label>
+          <textarea id="draft-solucion" name="solucion_aplicada" rows="3" minlength="3" required></textarea>
+        </div>
+
+        <div class="draft-actions">
+          <button type="button" class="btn btn-danger-ghost" id="btn-discard-draft">Descartar</button>
+          <button type="button" class="btn btn-secondary" id="btn-save-draft">Guardar edición</button>
+          <button type="submit" class="btn btn-success" id="btn-confirm-draft">Confirmar y Descontar</button>
+        </div>
+      </form>
+
+      <section class="history-section" aria-labelledby="heading-history">
+        <h3 id="heading-history">Últimas bitácoras confirmadas</h3>
+        <div id="history-list" class="history-list"></div>
+      </section>
+    </aside>
+  </main>
+
+  <!-- Modal nativo <dialog> para cambiar proveedor / modelo LLM -->
+  <dialog id="llm-dialog" class="llm-dialog" aria-labelledby="llm-dialog-title">
+    <form id="llm-form" method="dialog" class="llm-dialog-form">
+      <div class="dialog-header">
+        <h2 id="llm-dialog-title">Configurar Proveedor y Modelo LLM</h2>
+        <button type="button" class="btn-icon" id="btn-close-llm-modal" aria-label="Cerrar diálogo">✕</button>
+      </div>
+      <p class="panel-note" id="provider-notes"></p>
+
+      <div class="field">
+        <label for="llm-provider">Proveedor <span aria-hidden="true">*</span></label>
+        <select id="llm-provider" name="provider" required>
+          <option value="ollama">Ollama (Local en Mac o LAN / RTX 5070 Ti)</option>
+          <option value="gemini">Google Gemini (Nube)</option>
+          <option value="openai">OpenAI (Nube)</option>
+          <option value="openrouter">OpenRouter (Multi-modelo Nube)</option>
+          <option value="custom">Endpoint OpenAI-compatible personalizado</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <label for="llm-model-select">Modelos detectados / sugeridos</label>
+        <select id="llm-model-select" name="model_preset"></select>
+      </div>
+
+      <div class="field">
+        <label for="llm-model-input">Nombre exacto del modelo <span aria-hidden="true">*</span></label>
+        <input
+          type="text"
+          id="llm-model-input"
+          name="model"
+          required
+          autocorrect="off"
+          autocapitalize="none"
+          spellcheck="false"
+          placeholder="Ej. qwen3.5:9b, qwen4, gemini-2.5-flash, gpt-4.1-mini"
+        >
+      </div>
+
+      <div class="field" id="field-ollama-url">
+        <label for="llm-ollama-url">URL base de Ollama (OpenAI /v1)</label>
+        <input
+          type="url"
+          id="llm-ollama-url"
+          name="ollama_base_url"
+          autocorrect="off"
+          autocapitalize="none"
+          spellcheck="false"
+          placeholder="http://127.0.0.1:11434/v1 o http://IP-PC-RTX5070Ti:11434/v1"
+        >
+      </div>
+
+      <div class="field hidden" id="field-custom-url">
+        <label for="llm-custom-url">URL base personalizada (/v1)</label>
+        <input
+          type="url"
+          id="llm-custom-url"
+          name="custom_base_url"
+          autocorrect="off"
+          autocapitalize="none"
+          spellcheck="false"
+          placeholder="http://127.0.0.1:1234/v1"
+        >
+      </div>
+
+      <div class="field hidden" id="field-api-key">
+        <label for="llm-api-key">API Key <span id="api-key-status" class="muted"></span></label>
+        <input
+          type="password"
+          id="llm-api-key"
+          name="api_key"
+          autocomplete="off"
+          placeholder="Deja vacío para conservar la ya guardada en .env"
+        >
+      </div>
+
+      <div class="checkbox-field">
+        <input type="checkbox" id="llm-persist" name="persist_to_env" checked>
+        <label for="llm-persist">Guardar esta configuración en <code>.env</code></label>
+      </div>
+
+      <div id="llm-test-result" class="test-result hidden" aria-live="polite"></div>
+
+      <div class="dialog-actions">
+        <button type="button" class="btn btn-secondary" id="btn-test-llm">Probar conexión</button>
+        <button type="submit" class="btn btn-primary" id="btn-save-llm">Aplicar modelo</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="/static/app.js" defer></script>
+</body>
+</html>
