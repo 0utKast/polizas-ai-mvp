@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import logging
+import os
 import shutil
+import site
 import sqlite3
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -12,6 +16,67 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+
+logger = logging.getLogger(__name__)
+_WINDOWS_DLL_HANDLES: list[Any] = []
+_CUDA_DLLS_REGISTERED = False
+
+_CUDA_ERROR_MARKERS = (
+    "cublas",
+    "cudnn",
+    "cuda",
+    "nvrtc",
+    "curand",
+    "cufft",
+    "no kernel image",
+)
+
+
+def _register_windows_cuda_dlls() -> list[Path]:
+    """Registra carpetas nvidia/*/bin de site-packages en Windows antes de cargar CTranslate2."""
+    global _CUDA_DLLS_REGISTERED
+    if sys.platform != "win32" or _CUDA_DLLS_REGISTERED:
+        return []
+
+    roots: list[Path] = [Path(sys.prefix) / "Lib" / "site-packages"]
+    try:
+        for sp in site.getsitepackages():
+            p = Path(sp)
+            if p not in roots:
+                roots.append(p)
+    except Exception:
+        pass
+
+    registered: list[Path] = []
+    current_path = os.environ.get("PATH", "")
+    path_parts = current_path.split(os.pathsep) if current_path else []
+
+    for root in roots:
+        nvidia_dir = root / "nvidia"
+        if not nvidia_dir.is_dir():
+            continue
+        for bin_dir in sorted(nvidia_dir.glob("*/bin")):
+            if not bin_dir.is_dir():
+                continue
+            bin_str = str(bin_dir)
+            if hasattr(os, "add_dll_directory"):
+                try:
+                    _WINDOWS_DLL_HANDLES.append(os.add_dll_directory(bin_str))
+                except OSError:
+                    pass
+            if bin_str not in path_parts:
+                path_parts.insert(0, bin_str)
+            registered.append(bin_dir)
+
+    if registered:
+        os.environ["PATH"] = os.pathsep.join(path_parts)
+    _CUDA_DLLS_REGISTERED = True
+    return registered
+
+
+def _is_cuda_runtime_error(exc: Exception) -> bool:
+    msg = str(exc).lower()
+    return any(marker in msg for marker in _CUDA_ERROR_MARKERS)
 
 SUPPORTED_AUDIO_EXTENSIONS = {
     ".webm",
@@ -167,14 +232,63 @@ class WhisperTranscriber:
             return self._model
         with self._lock:
             if self._model is None:
+                _register_windows_cuda_dlls()
                 from faster_whisper import WhisperModel
 
-                self._model = WhisperModel(
-                    self.model_name,
-                    device=self.device,
-                    compute_type=self.compute_type,
-                )
+                try:
+                    self._model = WhisperModel(
+                        self.model_name,
+                        device=self.device,
+                        compute_type=self.compute_type,
+                    )
+                except Exception as exc:
+                    if self.device != "cpu" and _is_cuda_runtime_error(exc):
+                        logger.warning(
+                            "CUDA unavailable for faster-whisper (%s); falling back to cpu/int8.",
+                            exc,
+                        )
+                        self.device = "cpu"
+                        self.compute_type = "int8"
+                        self._model = WhisperModel(
+                            self.model_name,
+                            device="cpu",
+                            compute_type="int8",
+                        )
+                    else:
+                        raise
         return self._model
+
+    def _fallback_to_cpu(self, exc: Exception) -> Any:
+        logger.warning(
+            "CUDA inference failed for faster-whisper (%s); falling back to cpu/int8.",
+            exc,
+        )
+        with self._lock:
+            from faster_whisper import WhisperModel
+
+            self.device = "cpu"
+            self.compute_type = "int8"
+            self._model = WhisperModel(
+                self.model_name,
+                device="cpu",
+                compute_type="int8",
+            )
+            return self._model
+
+    def _run_transcribe(
+        self, model: Any, audio_input: np.ndarray, kwargs: dict[str, Any]
+    ) -> tuple[list[str], Any]:
+        run_kwargs = dict(kwargs)
+        try:
+            segments, info = model.transcribe(audio_input, **run_kwargs)
+            return [seg.text.strip() for seg in segments if seg.text.strip()], info
+        except Exception as exc:
+            if self.device != "cpu" and _is_cuda_runtime_error(exc):
+                raise
+            # Fallback sin VAD si algún entorno/audio falla en el filtro Silero VAD
+            run_kwargs["vad_filter"] = False
+            segments, info = model.transcribe(audio_input, **run_kwargs)
+            return [seg.text.strip() for seg in segments if seg.text.strip()], info
 
     def status(self) -> dict[str, Any]:
         """Estado actual del motor de transcripción local."""
@@ -228,13 +342,13 @@ class WhisperTranscriber:
                 kwargs["initial_prompt"] = initial_prompt
 
             try:
-                segments, info = model.transcribe(audio_input, **kwargs)
-                text_parts = [seg.text.strip() for seg in segments if seg.text.strip()]
-            except Exception:
-                # Fallback sin VAD si algún entorno/audio falla en el filtro Silero VAD
-                kwargs["vad_filter"] = False
-                segments, info = model.transcribe(audio_input, **kwargs)
-                text_parts = [seg.text.strip() for seg in segments if seg.text.strip()]
+                text_parts, info = self._run_transcribe(model, audio_input, kwargs)
+            except Exception as exc:
+                if self.device != "cpu" and _is_cuda_runtime_error(exc):
+                    model = self._fallback_to_cpu(exc)
+                    text_parts, info = self._run_transcribe(model, audio_input, kwargs)
+                else:
+                    raise
 
             elapsed_ms = int((time.perf_counter() - t0) * 1000)
             transcript = " ".join(text_parts).strip()

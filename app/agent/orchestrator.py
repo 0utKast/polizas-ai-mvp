@@ -114,6 +114,9 @@ class AgentOrchestrator:
 
         t0 = time.perf_counter()
         final_reply = ""
+        nudged_empty = False
+        nudged_missing_draft = False
+        last_step_reasoning = ""
 
         for _step in range(6):
             response = client.chat.completions.create(
@@ -138,6 +141,39 @@ class AgentOrchestrator:
 
             tool_calls = choice.tool_calls or []
             if not tool_calls:
+                current_reasoning = (
+                    extra_reasoning.strip()
+                    if isinstance(extra_reasoning, str) and extra_reasoning.strip()
+                    else (step_thought or "")
+                )
+                if current_reasoning:
+                    last_step_reasoning = current_reasoning
+
+                if cleaned_text and pending_draft is None and not nudged_missing_draft and _step < 5:
+                    low = cleaned_text.lower()
+                    if "borrador" in low and any(
+                        marker in low
+                        for marker in (
+                            "panel derecho",
+                            "confirmar y descontar",
+                            "ha sido creado",
+                            "he creado el borrador",
+                        )
+                    ):
+                        nudged_missing_draft = True
+                        working_messages.append({"role": "assistant", "content": cleaned_text})
+                        working_messages.append(
+                            {
+                                "role": "user",
+                                "content": (
+                                    "Aún no has llamado a la herramienta `proponer_bitacora`, "
+                                    "por lo que todavía no existe ningún borrador en el panel derecho. "
+                                    "Llama ahora mismo a `proponer_bitacora` con los datos del servicio."
+                                ),
+                            }
+                        )
+                        continue
+
                 if cleaned_text:
                     final_reply = cleaned_text
                 elif pending_draft is not None:
@@ -152,8 +188,21 @@ class AgentOrchestrator:
                         f"{imp.get('saldo_proyectado_despues')}h.\n\n"
                         "Revísalo en el panel derecho y pulsa **Confirmar y Descontar** para aplicarlo."
                     )
+                elif not nudged_empty and _step < 5:
+                    nudged_empty = True
+                    working_messages.append(
+                        {
+                            "role": "user",
+                            "content": (
+                                "Continúa: si te falta llamar a una herramienta (como `proponer_bitacora`), "
+                                "hazlo ahora; si ya tienes todos los datos, emite la respuesta final visible "
+                                "en español para el usuario."
+                            ),
+                        }
+                    )
+                    continue
                 else:
-                    final_reply = "Listo."
+                    final_reply = last_step_reasoning or "Listo."
                 break
 
             assistant_msg: dict[str, Any] = {

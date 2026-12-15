@@ -99,3 +99,42 @@ def test_endpoints_audio_status_y_transcribe(tmp_path: Path, monkeypatch) -> Non
             files={"file": ("largo.ogg", b"0" * (1024 * 1024 + 10), "audio/ogg")},
         )
         assert big_res.status_code == 413
+
+
+def test_fallback_a_cpu_si_falla_cuda(monkeypatch) -> None:
+    monkeypatch.setattr(
+        "app.services.audio._decode_audio_16k_mono",
+        lambda path: np.zeros(1600, dtype=np.float32),
+    )
+
+    class FailingCudaModel:
+        def transcribe(self, audio_input, **kwargs):
+            raise RuntimeError("Library cublas64_12.dll is not found or cannot be loaded")
+
+    class FakeWhisperModelFactory:
+        def __init__(self, model_name, device="auto", compute_type="int8"):
+            self.device = device
+            self.compute_type = compute_type
+
+        def transcribe(self, audio_input, **kwargs):
+            if self.device == "cuda":
+                raise RuntimeError("Library cublas64_12.dll is not found or cannot be loaded")
+            return FakeWhisperModel().transcribe(audio_input, **kwargs)
+
+    import faster_whisper
+
+    monkeypatch.setattr(faster_whisper, "WhisperModel", FakeWhisperModelFactory)
+
+    transcriber = WhisperTranscriber(model_name="small", device="cuda", compute_type="float16")
+    transcriber._model = FailingCudaModel()
+
+    result = transcriber.transcribe_bytes(
+        b"OggS-fake-audio-bytes",
+        filename="nota_whatsapp.ogg",
+        content_type="audio/ogg",
+    )
+
+    assert "Clínica Dental Reforma" in result["text"]
+    assert result["device"] == "cpu"
+    assert transcriber.status()["device"] == "cpu"
+    assert transcriber.status()["compute_type"] == "int8"
