@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Iterator
 
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -17,6 +17,8 @@ from app.config import PROJECT_ROOT, get_settings
 from app.db.database import db_session
 from app.db.seed import seed_db
 from app.models.schemas import (
+    AudioStatusOut,
+    AudioTranscriptionOut,
     BitacoraOut,
     BitacoraPatchIn,
     ChatRequestIn,
@@ -27,6 +29,11 @@ from app.models.schemas import (
 )
 from app.rag.indexer import obtener_estado_rag, reindexar_todas_confirmadas
 from app.rag.search import buscar_casos_similares
+from app.services.audio import (
+    PayloadTooLargeError,
+    WhisperTranscriber,
+    build_domain_prompt,
+)
 from app.services.bitacoras import (
     actualizar_borrador_bitacora,
     confirmar_bitacora,
@@ -48,12 +55,20 @@ def create_app(
     db_path: Path | str | None = None,
     runtime_config: RuntimeLLMConfig | None = None,
     env_path: Path | None = None,
+    transcriber: WhisperTranscriber | None = None,
 ) -> FastAPI:
     """Fábrica de la app FastAPI (facilita pruebas aisladas y ejecución real)."""
     settings = get_settings()
     resolved_db = Path(db_path) if db_path is not None else settings.resolved_db_path()
     cfg = runtime_config or RuntimeLLMConfig.from_settings(settings)
     resolved_env = env_path or (PROJECT_ROOT / ".env")
+    audio_engine = transcriber or WhisperTranscriber(
+        model_name=settings.whisper_model,
+        device=settings.whisper_device,
+        compute_type=settings.whisper_compute_type,
+        default_language=settings.whisper_language,
+        max_upload_mb=settings.whisper_max_upload_mb,
+    )
 
     @asynccontextmanager
     async def lifespan(app_instance: FastAPI):
@@ -78,6 +93,7 @@ def create_app(
     application.state.env_path = resolved_env
     application.state.runtime_config = cfg
     application.state.orchestrator = AgentOrchestrator(cfg)
+    application.state.transcriber = audio_engine
 
     def get_db(request: Request) -> Iterator:
         with db_session(request.app.state.db_path) as conn:
@@ -205,6 +221,39 @@ def create_app(
             native_url=rc.ollama_native_url,
             embedding_model=rc.embedding_model,
         )
+
+    @application.get("/api/audio/status", response_model=AudioStatusOut)
+    def get_audio_status(request: Request) -> dict:
+        engine: WhisperTranscriber = request.app.state.transcriber
+        return engine.status()
+
+    @application.post("/api/audio/transcribe", response_model=AudioTranscriptionOut)
+    async def post_audio_transcribe(
+        request: Request,
+        file: UploadFile = File(...),
+        language: str | None = Form(default=None),
+        conn=Depends(get_db),
+    ) -> dict:
+        engine: WhisperTranscriber = request.app.state.transcriber
+        raw_bytes = await file.read()
+        domain_prompt = build_domain_prompt(conn)
+        try:
+            return engine.transcribe_bytes(
+                raw_bytes,
+                filename=file.filename or "nota_voz.webm",
+                content_type=file.content_type,
+                language=language,
+                initial_prompt=domain_prompt,
+            )
+        except PayloadTooLargeError as exc:
+            raise HTTPException(status_code=413, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except Exception as exc:
+            raise HTTPException(
+                status_code=503,
+                detail=f"Error al transcribir audio con faster-whisper: {exc}",
+            ) from exc
 
     @application.post("/api/demo/reset")
     def post_demo_reset(request: Request) -> dict:

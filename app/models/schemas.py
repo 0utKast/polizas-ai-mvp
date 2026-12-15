@@ -152,3 +152,25 @@ class RAGSearchIn(BaseModel):
     mode: Literal["hybrid", "lexical", "semantic"] = "hybrid"
     limit: int = Field(default=5, ge=1, le=20)
 
+
+class AudioStatusOut(BaseModel):
+    available: bool
+    loaded: bool
+    model: str
+    device: str
+    compute_type: str
+    language: str
+    max_upload_mb: int
+
+
+class AudioTranscriptionOut(BaseModel):
+    text: str
+    language: str
+    language_probability: float
+    duration_seconds: float
+    latency_ms: int
+    model: str
+    device: str
+    domain_prompt_used: bool
+
+

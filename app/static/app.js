@@ -70,7 +70,18 @@
     btnRagSearch: document.getElementById("btn-rag-search"),
     ragResultsMeta: document.getElementById("rag-results-meta"),
     ragResultsList: document.getElementById("rag-results-list"),
+    btnRecordAudio: document.getElementById("btn-record-audio"),
+    btnUploadAudio: document.getElementById("btn-upload-audio"),
+    audioFileInput: document.getElementById("audio-file-input"),
+    voiceAutoSend: document.getElementById("voice-auto-send"),
+    voiceStatus: document.getElementById("voice-status"),
   };
+
+  let mediaRecorder = null;
+  let mediaStream = null;
+  let audioChunks = [];
+  let recordTimer = null;
+  let recordSeconds = 0;
 
   function showToast(message) {
     els.toast.textContent = message;
@@ -626,12 +637,163 @@
     }
   });
 
+  // Voz (Fase 3 - faster-whisper)
+  async function refreshAudioStatus() {
+    try {
+      const st = await apiFetch("/api/audio/status");
+      if (!st.available) {
+        els.voiceStatus.textContent = "Whisper no disponible en backend";
+        els.btnRecordAudio.disabled = true;
+        els.btnUploadAudio.disabled = true;
+      } else {
+        els.voiceStatus.textContent = `Whisper ${st.model} (${st.language}) · ${st.loaded ? "cargado" : "listo"}`;
+      }
+    } catch (err) {
+      els.voiceStatus.textContent = "Estado de voz no disponible";
+    }
+  }
+
+  function formatSeconds(sec) {
+    const mm = String(Math.floor(sec / 60)).padStart(2, "0");
+    const ss = String(sec % 60).padStart(2, "0");
+    return `${mm}:${ss}`;
+  }
+
+  function pickRecorderMime() {
+    if (typeof MediaRecorder === "undefined" || !MediaRecorder.isTypeSupported) return "";
+    const candidates = [
+      "audio/webm;codecs=opus",
+      "audio/webm",
+      "audio/ogg;codecs=opus",
+      "audio/mp4",
+    ];
+    return candidates.find((m) => MediaRecorder.isTypeSupported(m)) || "";
+  }
+
+  async function sendAudioForTranscription(blobOrFile, filename) {
+    const formData = new FormData();
+    formData.append("file", blobOrFile, filename);
+    els.btnRecordAudio.disabled = true;
+    els.btnUploadAudio.disabled = true;
+    els.voiceStatus.textContent = "Transcribiendo audio con Whisper local...";
+
+    try {
+      const resp = await fetch("/api/audio/transcribe", {
+        method: "POST",
+        body: formData,
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        throw new Error(data.detail || `Error HTTP ${resp.status}`);
+      }
+      if (!data.text) {
+        els.voiceStatus.textContent = "No se detectó voz clara en el audio.";
+        showToast("No se detectó texto en el audio.");
+        return;
+      }
+
+      const prev = els.chatInput.value.trim();
+      els.chatInput.value = prev ? `${prev} ${data.text}` : data.text;
+      els.voiceStatus.textContent =
+        `Transcrito (${data.duration_seconds}s audio en ${(data.latency_ms / 1000).toFixed(1)}s · ${data.model})`;
+      showToast("Audio transcrito correctamente.");
+
+      if (els.voiceAutoSend.checked && !state.busy) {
+        els.chatForm.requestSubmit();
+      } else {
+        els.chatInput.focus();
+      }
+    } catch (err) {
+      els.voiceStatus.textContent = `Error al transcribir: ${err.message}`;
+      showToast(err.message);
+    } finally {
+      els.btnRecordAudio.disabled = false;
+      els.btnUploadAudio.disabled = false;
+    }
+  }
+
+  function stopMicStream() {
+    if (mediaStream) {
+      mediaStream.getTracks().forEach((t) => t.stop());
+      mediaStream = null;
+    }
+  }
+
+  els.btnRecordAudio.addEventListener("click", async () => {
+    if (mediaRecorder && mediaRecorder.state === "recording") {
+      mediaRecorder.stop();
+      return;
+    }
+
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      showToast("Este navegador no soporta grabación de micrófono; usa 'Subir audio'.");
+      return;
+    }
+
+    try {
+      mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mimeType = pickRecorderMime();
+      mediaRecorder = mimeType
+        ? new MediaRecorder(mediaStream, { mimeType })
+        : new MediaRecorder(mediaStream);
+      audioChunks = [];
+      recordSeconds = 0;
+
+      mediaRecorder.addEventListener("dataavailable", (e) => {
+        if (e.data && e.data.size > 0) audioChunks.push(e.data);
+      });
+
+      mediaRecorder.addEventListener("stop", async () => {
+        clearInterval(recordTimer);
+        els.btnRecordAudio.classList.remove("btn-recording");
+        els.btnRecordAudio.setAttribute("aria-pressed", "false");
+        els.btnRecordAudio.textContent = "Grabar voz";
+        const usedMime = mediaRecorder.mimeType || "audio/webm";
+        const ext = usedMime.includes("mp4") ? "m4a" : usedMime.includes("ogg") ? "ogg" : "webm";
+        const blob = new Blob(audioChunks, { type: usedMime });
+        stopMicStream();
+        await sendAudioForTranscription(blob, `nota_voz.${ext}`);
+      });
+
+      mediaRecorder.start(250);
+      els.btnRecordAudio.classList.add("btn-recording");
+      els.btnRecordAudio.setAttribute("aria-pressed", "true");
+      els.btnRecordAudio.textContent = `Detener ${formatSeconds(0)}`;
+      els.voiceStatus.textContent = "Grabando nota de voz...";
+
+      recordTimer = setInterval(() => {
+        recordSeconds += 1;
+        els.btnRecordAudio.textContent = `Detener ${formatSeconds(recordSeconds)}`;
+      }, 1000);
+    } catch (err) {
+      stopMicStream();
+      showToast(`No se pudo acceder al micrófono: ${err.message}`);
+      els.voiceStatus.textContent = "Permiso de micrófono denegado o no disponible";
+    }
+  });
+
+  els.btnUploadAudio.addEventListener("click", () => {
+    els.audioFileInput.value = "";
+    els.audioFileInput.click();
+  });
+
+  els.audioFileInput.addEventListener("change", async () => {
+    const file = els.audioFileInput.files && els.audioFileInput.files[0];
+    if (!file) return;
+    await sendAudioForTranscription(file, file.name);
+  });
+
   // Init
   (async function init() {
-    await Promise.all([refreshDashboard(), refreshLlmConfig(), refreshRagStatus()]);
+    await Promise.all([
+      refreshDashboard(),
+      refreshLlmConfig(),
+      refreshRagStatus(),
+      refreshAudioStatus(),
+    ]);
     appendChatMessage(
       "assistant",
-      "Hola. Estoy conectado al backend de pólizas y al índice RAG híbrido de bitácoras. Puedes consultarme saldos, buscar cómo resolvimos incidencias anteriores o reportar un servicio terminado."
+      "Hola. Estoy conectado al backend de pólizas, al índice RAG híbrido y al motor local de voz Whisper. Puedes consultar saldos, buscar incidencias pasadas o dictar/subir una nota de voz de un soporte terminado."
     );
   })();
 })();

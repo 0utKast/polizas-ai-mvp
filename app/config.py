@@ -24,6 +24,12 @@ class Settings(BaseSettings):
     ollama_native_url: str = "http://127.0.0.1:11434"
     embedding_model: str = "nomic-embed-text:latest"
 
+    whisper_model: str = "small"
+    whisper_device: str = "auto"
+    whisper_compute_type: str = "int8"
+    whisper_language: str = "es"
+    whisper_max_upload_mb: int = 25
+
     gemini_api_key: str = ""
     openai_api_key: str = ""
     openrouter_api_key: str = ""

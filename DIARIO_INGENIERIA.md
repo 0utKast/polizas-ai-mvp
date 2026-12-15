@@ -99,9 +99,32 @@ En la Fase 2 convertimos el asistente en **Copiloto de Soporte Técnico y Asigna
 
 ---
 
-## 6. Siguientes fases planificadas
+## 6. Fase 3 implementada: Voz Local con `faster-whisper`
 
-- **Fase 3 (Entrada de voz):**
-  - Añadir transcripción local con `faster-whisper` (`/api/audio/transcribe`) para dictado directo desde navegador o notas de voz `.ogg`/`.m4a` enviadas por los asesores.
-- **Fase 4 (Exposición omnicanal / portal de clientes):**
-  - Reutilizar el mismo núcleo de backend y herramientas detrás de un *helpdesk* omnicanal (WhatsApp/Instagram/Web) con autenticación estricta por `cliente_id` y bloqueo determinista ante `EN_CURSO_REMOTO`.
+En la Fase 3 añadimos entrada de voz completa (grabación directa desde el micrófono del navegador con `MediaRecorder` y subida de notas de voz `.ogg`/`.opus`/`.m4a`/`.mp3`/`.wav` como las de WhatsApp) sin depender de APIs externas de pago.
+
+### Decisiones técnicas clave
+1. **Motor `faster-whisper` (`ctranslate2` + carga perezosa):**
+   - No requiere `torch`, arranca el servidor FastAPI al instante (carga el modelo `small` bajo demanda con `threading.Lock()` al recibir el primer audio) y funciona tanto en Mac (`device=auto`, `compute_type=int8`) como en PC con GPU NVIDIA (`cuda`, `float16`).
+2. **Inyección dinámica de vocabulario desde SQLite (`build_domain_prompt`):**
+   - Antes de transcribir, el backend consulta `clientes` activos y `sistemas` en SQLite y construye el `initial_prompt` de Whisper con nombres propios y siglas (`CONTPAQi Nóminas`, `ERP Inventarios Pro`, `Clínica Dental Reforma`, `CFDI 4.0`, `CRP20214`, `NOM157`). Esto evita errores fonéticos en nombres de empresas y productos.
+3. **UX segura por defecto:**
+   - La transcripción se coloca primero en el cuadro de texto para que el asesor pueda revisarla o corregirla antes de enviarla, con opción **Auto-enviar** para flujo manos libres.
+
+### Problema real encontrado y resuelto: incompatibilidad `faster-whisper 1.2.1` + `PyAV 19.1.0` en Python 3.14
+- **Síntoma:** Al probar la transcripción real de un archivo `.ogg`, `faster-whisper` lanzó:
+  `TypeError: open() got an unexpected keyword argument 'metadata_errors'` en `faster_whisper/audio.py` (`av.open(input_file, mode="r", metadata_errors="ignore")`), porque `av 19.1.0` cambió la firma de `av.open`.
+- **Solución:** Como `model.transcribe(...)` acepta directamente un `numpy.ndarray` float32 mono a 16 kHz, implementamos `_decode_audio_16k_mono()` en `app/services/audio.py` usando `ffmpeg` por `pipe:1` (y fallback a `av.open(path, mode="r")` + `AudioResampler` sin el argumento `metadata_errors`). De este modo evitamos tocar `faster-whisper` o degradar paquetes de Python 3.14 y soportamos cualquier formato multimedia moderno.
+
+### Resultado real verificado de extremo a extremo (Audio `.ogg` → Whisper → Qwen 3.5 → Confirmación + RAG)
+- **Audio de entrada:** nota de voz `.ogg` (Opus, `82.8 KB`, `8.81 s` en español).
+- **Transcripción con `faster-whisper` (`small`, `int8`):** **`2.99 s`** (`language=es`, `prob=1.0`, `domain_prompt_used=True`). Reconoció con precisión exacta `"Clínica Dental Reforma"` y `"ERP Inventarios Pro"`.
+- **Agente `qwen3.5:9b` (`35.6 s`):** ejecutó `buscar_clientes` → `obtener_estado_poliza` → `proponer_bitacora`, vinculó automáticamente el `servicio_pendiente_id=4`, pulió el texto y creó el borrador `#13` (`1.0h`).
+- **Confirmación:** actualizó el saldo contable de `8.0h` a `7.0h` (proyectado `7.0h`) e indexó automáticamente la nueva bitácora en `FTS5` y `embeddings` (`{'indexed': True, 'fts': True, 'embedding': True}`).
+
+---
+
+## 7. Siguiente fase natural (cuando se lleve a producción)
+
+- **Exposición omnicanal / portal de clientes:**
+  - Reutilizar este mismo núcleo de backend, herramientas SQL, RAG híbrido y transcripción de notas de voz detrás de un *helpdesk* omnicanal (WhatsApp/Instagram/Web) con autenticación estricta por `cliente_id` y silencio automático determinista cuando `EN_CURSO_REMOTO` esté activo.

@@ -10,7 +10,7 @@
   <header class="topbar">
     <div class="topbar-brand">
       <h1>Bitácoras &amp; Pólizas IA</h1>
-      <span class="subtitle">Fase 2 · Datos SQL + RAG Híbrido (FTS5 + Embeddings RRF) + Confirmación Humana</span>
+      <span class="subtitle">Fase 3 · Datos SQL + RAG Híbrido + Voz Local (Whisper) + Confirmación Humana</span>
     </div>
     <div class="topbar-actions">
       <div class="model-pill" id="model-pill" aria-live="polite">
@@ -80,6 +80,34 @@
       <div id="chat-feed" class="chat-feed" aria-live="polite"></div>
 
       <form id="chat-form" class="chat-form">
+        <div class="voice-bar">
+          <div class="voice-controls">
+            <button
+              type="button"
+              class="btn btn-secondary btn-sm"
+              id="btn-record-audio"
+              aria-pressed="false"
+            >
+              Grabar voz
+            </button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-upload-audio">
+              Subir audio (.ogg/.m4a)
+            </button>
+            <input
+              type="file"
+              id="audio-file-input"
+              class="visually-hidden"
+              accept="audio/*,.ogg,.opus,.m4a,.mp3,.wav,.webm"
+            >
+            <label class="voice-autosend">
+              <input type="checkbox" id="voice-auto-send">
+              Auto-enviar
+            </label>
+          </div>
+          <span id="voice-status" class="muted voice-status" aria-live="polite">
+            Whisper local listo
+          </span>
+        </div>
         <label for="chat-input" class="visually-hidden">Escribe tu mensaje o reporte de servicio</label>
         <textarea
           id="chat-input"

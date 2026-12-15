@@ -1,16 +1,18 @@
-# Bitácoras & Pólizas IA — Fase 1 + Fase 2 (RAG Híbrido)
+# Bitácoras & Pólizas IA — Fases 1, 2 y 3 (SQL + RAG Híbrido + Voz Whisper)
 
 Prototipo funcional de un **Asistente Interno de Bitácoras, Control de Pólizas y Copiloto Técnico** diseñado bajo una arquitectura híbrida y modular:
 
 - **Backend determinista (`Python + FastAPI + SQLite`)**: calcula saldos contables, horas comprometidas en servicios pendientes, saldos proyectados, vencimientos y semáforos de alerta sin delegar matemáticas al LLM.
 - **RAG Híbrido integrado (`SQLite FTS5 + Ollama nomic-embed-text + Fusión RRF`)**: combina búsqueda léxica exacta (códigos de error como `CRP20214`, `NOM157`, `SUSPECT`) con búsqueda semántica por embeddings (768 dims) e indexación automática al confirmar cada bitácora.
+- **Entrada de voz local (`faster-whisper`)**: permite grabar notas desde el micrófono del navegador o subir audios `.ogg`/`.opus`/`.m4a`/`.mp3`/`.wav` con vocabulario de dominio inyectado desde SQLite (`initial_prompt`).
 - **Capa agéntica multi-modelo (`OpenAI-compatible`)**: funciona en local con **Ollama** (`qwen3.5:9b`, `gemma4`, `qwen4` en equipos con 48–64 GB RAM/VRAM, etc.) o en la nube (**Gemini**, **OpenAI**, **OpenRouter**, o endpoint personalizado), configurable en `.env` y desde la interfaz web.
 - **Confirmación humana (*Human-in-the-Loop*)**: el agente redacta la bitácora técnica estructurada en estado `BORRADOR` y muestra el impacto exacto en la póliza; ningún descuento de horas ni indexación RAG ocurre hasta que el asesor pulsa **Confirmar y Descontar**.
 
 ## Requisitos
 
 - Python 3.11+ y [`uv`](https://docs.astral.sh/uv/)
-- Para ejecución local: [Ollama](https://ollama.com/) con un modelo con soporte de *tool calling* (por defecto `qwen3.5:9b` en Mac de 24 GB; o `qwen4` si se ejecuta en un equipo con >= 48 GB VRAM/RAM como una RTX 5070 Ti + RAM del sistema / servidor dedicado).
+- `ffmpeg` instalado en el sistema (recomendado para decodificar notas de voz `.ogg`/`.m4a`/`.webm`, con fallback en `PyAV`).
+- Para ejecución local: [Ollama](https://ollama.com/) con un modelo con soporte de *tool calling* (por defecto `qwen3.5:9b` en Mac de 24 GB; o `qwen4` si se ejecuta en un equipo con >= 48 GB VRAM/RAM como una RTX 5070 Ti + RAM del sistema / servidor dedicado) y `nomic-embed-text:latest` para embeddings locales.
 
 ## Puesta en marcha
 

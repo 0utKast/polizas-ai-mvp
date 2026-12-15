@@ -359,6 +359,57 @@ html, body {
   color: var(--text);
 }
 
+/* Voice controls */
+.voice-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.35rem 0.5rem;
+  background: #0f172a;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+}
+
+.voice-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.voice-autosend {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.voice-status {
+  font-size: 0.74rem;
+}
+
+.btn-recording {
+  background: rgba(239, 68, 68, 0.22);
+  border-color: var(--danger);
+  color: #fecaca;
+  animation: pulse-rec 1.3s infinite ease-in-out;
+}
+
+@keyframes pulse-rec {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.72; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn-recording {
+    animation: none;
+  }
+}
+
 .chat-feed {
   flex: 1;
   overflow-y: auto;
