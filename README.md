@@ -16,6 +16,8 @@ Prototipo funcional de un **Asistente Interno de Bitácoras, Control de Pólizas
 
 ## Puesta en marcha
 
+### macOS / Linux
+
 ```bash
 cd /Volumes/MisAppsV/Local/polizas-ai-mvp
 cp -n .env.example .env
@@ -23,7 +25,17 @@ uv sync
 uv run uvicorn app.main:app --reload --port 8000
 ```
 
+### Windows (PowerShell)
+
+```powershell
+Copy-Item .env.example .env
+uv sync
+uv run uvicorn app.main:app --reload --port 8000
+```
+
 Abrir en el navegador: `http://127.0.0.1:8000`
+
+> Si vas a retomar el proyecto en **Windows con RTX 5070 Ti y Camtasia**, revisa la guía completa en [`HANDOFF_WINDOWS.md`](./HANDOFF_WINDOWS.md).
 
 ## Tests
 

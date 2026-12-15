@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ipaddress
+import shutil
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -106,7 +107,13 @@ def discover_ollama_models(native_url: str) -> list[dict[str, str]]:
 
     # Fallback a CLI solo si apunta a localhost
     if is_local_or_lan_url(clean_url) and ("127.0.0.1" in clean_url or "localhost" in clean_url):
-        for binary in ("/usr/local/bin/ollama", "ollama"):
+        candidates = []
+        which_ollama = shutil.which("ollama")
+        if which_ollama:
+            candidates.append(which_ollama)
+        if Path("/usr/local/bin/ollama").exists() and "/usr/local/bin/ollama" not in candidates:
+            candidates.append("/usr/local/bin/ollama")
+        for binary in candidates:
             try:
                 res = subprocess.run(
                     [binary, "list"],
