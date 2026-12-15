@@ -1,5 +1,7 @@
 # Bitácoras & Pólizas IA — Fases 1, 2 y 3 (SQL + RAG Híbrido + Voz Whisper)
 
+> Portal central de proyectos, tutoriales y lanzamientos: [videotutoriales.com](https://videotutoriales.com/)
+
 Prototipo funcional de un **Asistente Interno de Bitácoras, Control de Pólizas y Copiloto Técnico** diseñado bajo una arquitectura híbrida y modular:
 
 - **Backend determinista (`Python + FastAPI + SQLite`)**: calcula saldos contables, horas comprometidas en servicios pendientes, saldos proyectados, vencimientos y semáforos de alerta sin delegar matemáticas al LLM.
@@ -32,6 +34,8 @@ Copy-Item .env.example .env
 uv sync
 uv run uvicorn app.main:app --reload --port 8000
 ```
+
+> En Windows (`sys_platform == 'win32'`), `uv sync` instala automáticamente `nvidia-cublas-cu12` y `nvidia-cudnn-cu12` para ejecutar `faster-whisper` acelerado por CUDA (`WHISPER_DEVICE=cuda`, `WHISPER_COMPUTE_TYPE=float16`) con respaldo automático a `cpu/int8`, manteniendo intacta la compatibilidad en macOS y Linux.
 
 Abrir en el navegador: `http://127.0.0.1:8000`
 
